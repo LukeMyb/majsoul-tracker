@@ -11,7 +11,7 @@ from pathlib import Path
 import psutil
 import pystray
 from dotenv import load_dotenv
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 # プロジェクトルートのパスを確定
 BASE_DIR = Path(__file__).resolve().parent
@@ -41,59 +41,65 @@ def acquire_single_instance_mutex():
     return mutex
 
 
+def _load_japanese_bold_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    """Windows標準の太字日本語フォントを読み込む"""
+    fonts_dir = Path(os.environ.get("WINDIR", "C:\\Windows")) / "Fonts"
+    candidates = [
+        fonts_dir / "meiryob.ttc",
+        fonts_dir / "YuGothB.ttc",
+        fonts_dir / "BIZ-UDGothicB.ttc",
+        fonts_dir / "msgothic.ttc",
+    ]
+    for font_path in candidates:
+        if font_path.exists():
+            try:
+                return ImageFont.truetype(str(font_path), size=size)
+            except OSError:
+                continue
+    return ImageFont.load_default()
+
+
 def create_tray_icon(is_running: bool) -> Image.Image:
     """
-    他のツールと一目で区別できる専用アイコン（麻雀牌・一筒モチーフ＋状態バッジ）を描画する
-    - is_running=True : エメラルド枠＋白い麻雀牌・赤い一筒＋右下に緑色の稼働バッジ
-    - is_running=False: グレー枠＋グレー牌アイコン＋右下にオレンジ色の一時停止バッジ
+    他のツールと一目で区別できる専用アイコン（白背景・枠なし・緑の「發」を全面配置）を描画する
+    - is_running=True : 白背景＋濃い鮮やかな緑の「發」を全面表示
+    - is_running=False: 白背景＋グレーの「發」＋右下にオレンジ色の一時停止バッジ
     """
     size = 64
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # 1. 背景の角丸四角形
-    bg_color = (24, 24, 27, 255)  # #18181b
-    border_color = (16, 185, 129, 255) if is_running else (82, 82, 91, 255)
+    # 1. 縦長の白背景（3:4 の麻雀牌比率・枠なし）
+    bg_color = (255, 255, 255, 255)
     draw.rounded_rectangle(
-        [2, 2, 56, 56],
-        radius=12,
+        [8, 0, size - 9, size - 1],
+        radius=8,
         fill=bg_color,
-        outline=border_color,
-        width=3,
     )
 
-    # 2. 麻雀牌シルエット（背面の緑/グレー層＋前面の白/グレー牌面）
-    tile_back = (5, 150, 105, 255) if is_running else (63, 63, 70, 255)
-    tile_face = (244, 244, 245, 255) if is_running else (113, 113, 122, 255)
-    tile_outline = (212, 212, 216, 255) if is_running else (82, 82, 91, 255)
+    # 2. 「發」を縦横比を保ったまま縦長背景に収まる最大サイズで中央描画
+    char = "發"
+    text_color = (24, 102, 62, 255) if is_running else (120, 120, 130, 255)
+    font = _load_japanese_bold_font(44)
+    bbox = draw.textbbox((0, 0), char, font=font, stroke_width=1)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
+    x = (size - text_w) / 2 - bbox[0]
+    y = (size - text_h) / 2 - bbox[1]
 
-    # 牌の厚み（背面）
-    draw.rounded_rectangle([16, 9, 44, 49], radius=6, fill=tile_back)
-    # 牌の表面
-    draw.rounded_rectangle(
-        [14, 11, 41, 49],
-        radius=5,
-        fill=tile_face,
-        outline=tile_outline,
-        width=1,
+    draw.text(
+        (x, y),
+        char,
+        font=font,
+        fill=text_color,
+        stroke_width=1,
+        stroke_fill=text_color,
     )
 
-    # 3. 牌面の中央モチーフ（一筒：赤＆エメラルドの二重丸）
-    ring_color = (220, 38, 38, 255) if is_running else (63, 63, 70, 255)
-    inner_color = (16, 185, 129, 255) if is_running else (82, 82, 91, 255)
-    cx, cy = 27, 30
-    draw.ellipse([cx - 9, cy - 9, cx + 9, cy + 9], outline=ring_color, width=3)
-    draw.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=inner_color)
-    draw.ellipse([cx - 2, cy - 2, cx + 2, cy + 2], fill=ring_color)
-
-    # 4. 右下のステータスバッジ（視認性を高める大きめドット）
-    badge_bbox = [38, 38, 62, 62]
-    if is_running:
-        # 緑色の稼働中バッジ
-        draw.ellipse(badge_bbox, fill=(34, 197, 94, 255), outline=(9, 9, 11, 255), width=3)
-    else:
-        # オレンジ色の一時停止バッジ（中に「||」マーク）
-        draw.ellipse(badge_bbox, fill=(245, 158, 11, 255), outline=(9, 9, 11, 255), width=3)
+    # 3. 停止中のみ右下にオレンジ色の一時停止バッジを表示
+    if not is_running:
+        badge_bbox = [38, 38, 62, 62]
+        draw.ellipse(badge_bbox, fill=(245, 158, 11, 255), outline=(255, 255, 255, 255), width=2)
         draw.rectangle([46, 45, 48, 55], fill=(24, 24, 27, 255))
         draw.rectangle([52, 45, 54, 55], fill=(24, 24, 27, 255))
 
