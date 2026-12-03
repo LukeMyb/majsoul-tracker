@@ -332,38 +332,57 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* 着順分布 横積みゲージバー */}
-        <div className="mt-4">
-          <div className="mb-1.5 flex items-center justify-between text-xs text-slate-400">
-            <span>着順分布</span>
-            <div className="flex flex-wrap gap-3 tabular-nums">
-              {(basic?.rankCounts ?? []).map((cnt, idx) => (
-                <span key={idx} className="inline-flex items-center gap-1.5">
-                  <span
-                    className="inline-block h-2.5 w-2.5 rounded-sm"
-                    style={{ backgroundColor: rankColors[idx] }}
-                  />
-                  <span className="text-slate-300">
-                    {idx + 1}位: {formatPercent(basic?.rankRates[idx])} ({cnt})
-                  </span>
-                </span>
-              ))}
-            </div>
+        {/* 着順分布 横向き棒グラフ */}
+        <div className="mt-4 rounded-lg border border-slate-800/80 bg-[#0d1117] p-3.5">
+          <div className="mb-2.5 flex items-center justify-between text-xs">
+            <span className="font-medium text-slate-300">着順分布</span>
+            <span className="text-[11px] text-slate-500 tabular-nums">
+              均等基準 {(100 / meta.playerCount).toFixed(1)}%
+            </span>
           </div>
-          <div className="flex h-4 w-full overflow-hidden rounded-full bg-slate-900">
-            {(basic?.rankRates ?? []).map((rate, idx) => {
-              const pct = rate !== null ? rate * 100 : 0;
-              if (pct <= 0) return null;
-              return (
-                <div
-                  key={idx}
-                  style={{ width: `${pct}%`, backgroundColor: rankColors[idx] }}
-                  title={`${idx + 1}位: ${pct.toFixed(2)}%`}
-                  className="h-full transition-all duration-300"
-                />
-              );
-            })}
-          </div>
+          {(() => {
+            const counts = basic?.rankCounts ?? Array.from({ length: meta.playerCount }, () => 0);
+            const rates = basic?.rankRates ?? Array.from({ length: meta.playerCount }, () => null);
+            const maxPct = Math.max(...rates.map((r) => (r !== null ? r * 100 : 0)), 0);
+            const scaleMax = Math.min(100, Math.max(50, Math.ceil((maxPct + 5) / 10) * 10));
+            const evenPct = 100 / meta.playerCount;
+            const evenLeft = (evenPct / scaleMax) * 100;
+
+            return (
+              <div className="space-y-2">
+                {counts.map((cnt, idx) => {
+                  const rate = rates[idx] ?? null;
+                  const pct = rate !== null ? rate * 100 : 0;
+                  const barWidth = scaleMax > 0 ? Math.min(100, (pct / scaleMax) * 100) : 0;
+                  return (
+                    <div key={idx} className="grid grid-cols-[44px_1fr_112px] items-center gap-3">
+                      <span
+                        className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
+                      >
+                        {idx + 1}位
+                      </span>
+                      <div className="relative h-5 w-full overflow-hidden rounded bg-slate-900/90">
+                        <div
+                          className="absolute inset-y-0 z-10 border-l border-dashed border-slate-500/50"
+                          style={{ left: `${evenLeft}%` }}
+                          title={`均等基準 ${evenPct.toFixed(1)}%`}
+                        />
+                        <div
+                          style={{ width: `${barWidth}%`, backgroundColor: rankColors[idx] }}
+                          title={`${idx + 1}位: ${pct.toFixed(2)}% (${cnt}戦)`}
+                          className="h-full rounded-r transition-all duration-300"
+                        />
+                      </div>
+                      <div className="text-right text-xs tabular-nums">
+                        <span className="font-semibold text-slate-100">{formatPercent(rate)}</span>
+                        <span className="ml-1.5 text-[11px] text-slate-400">({cnt})</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       </section>
 
