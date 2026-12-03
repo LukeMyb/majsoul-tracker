@@ -61,9 +61,10 @@ pnpm collector:backfill -- --from 2026-01-01
 # 全期間を取得する場合
 pnpm collector:backfill
 
-# ルール指定や強制再取得
+# ルール指定・強制再取得・対局履歴取得スキップ（日別スタッツ再開用）
 pnpm collector:backfill -- --game-type pl3 --from 2026-06-01
 pnpm collector:backfill -- --from 2026-11-01 --force
+pnpm collector:backfill -- --game-type pl3 --skip-records
 ```
 
 ※途中で終了した場合や HTTP 429 が発生した場合でも、取得済みの日別スタッツはスキップされるため、同じコマンドを再実行すれば続きから再開できます。
@@ -98,9 +99,16 @@ pnpm collector:sync
 2. 名前を `majsoul-tracker-sync` 等に設定し、トリガーを **「毎日」**（例：深夜 `04:00`）に設定
 3. 操作は **「プログラムの開始」** を選択し、以下を設定：
    * **プログラム/スクリプト**: `powershell.exe`
-   * **引数の追加**: `-NoProfile -ExecutionPolicy Bypass -Command "pnpm collector:sync"`
+   * **引数の追加**: `-ExecutionPolicy Bypass -Command "pnpm collector:sync"`
+     * ※`fnm` 等のバージョンマネージャを PowerShell プロファイルで読み込んでいる環境でも動作するよう、`-NoProfile` は付けません。
+     * ※ログを残したい場合：`-ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Force logs | Out-Null; pnpm collector:sync *>> logs\sync.log"`
    * **開始（オプション）**: リポジトリのフルパス（例：`C:\src\personal\majsoul-tracker`）
 4. （任意）タスクのプロパティ →「設定」タブで「スケジュールされた時刻にタスクを開始できなかった場合、すぐにタスクを実行する」にチェック
+5. 動作確認（コマンドプロンプト等で手動実行し、`前回の結果: 0` かつ Web UI 右上の「最終同期」が更新されることを確認）：
+   ```cmd
+   schtasks /run /tn "majsoul-tracker-sync"
+   schtasks /query /tn "majsoul-tracker-sync" /v /fo list
+   ```
 
 ### Linux（cron）
 
