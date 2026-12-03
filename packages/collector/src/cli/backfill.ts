@@ -10,17 +10,21 @@ interface ParsedArgs {
   readonly gameTypeArg: GameType | 'all' | null;
   readonly fromDateJst?: string;
   readonly force: boolean;
+  readonly skipRecords: boolean;
 }
 
 function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let gameTypeArg: GameType | 'all' | null = null;
   let fromDateJst: string | undefined;
   let force = false;
+  let skipRecords = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--force') {
       force = true;
+    } else if (arg === '--skip-records') {
+      skipRecords = true;
     } else if (arg === '--game-type' && argv[i + 1]) {
       const val = argv[i + 1]!;
       i += 1;
@@ -55,7 +59,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     throw new Error(`--from には YYYY-MM-DD 形式で指定してください (受信: ${fromDateJst})`);
   }
 
-  return { gameTypeArg, fromDateJst, force };
+  return { gameTypeArg, fromDateJst, force, skipRecords };
 }
 
 async function main(): Promise<void> {
@@ -89,6 +93,7 @@ async function main(): Promise<void> {
       const result = await backfillGameType(repo, client, config.playerId, gameType, {
         fromDateJst: args.fromDateJst,
         force: args.force,
+        skipRecords: args.skipRecords,
       });
       if (result.status === 'rate_limited' || result.status === 'error') {
         process.exitCode = 1;

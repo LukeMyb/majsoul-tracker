@@ -38,6 +38,7 @@ export interface SyncExecutionResult {
 export interface BackfillOptions {
   readonly fromDateJst?: string;
   readonly force?: boolean;
+  readonly skipRecords?: boolean;
 }
 
 const RECORDS_PAGE_LIMIT = 100;
@@ -366,16 +367,17 @@ export async function backfillGameType(
     : AMAE_EPOCH_START_MS;
   let cursorEndMs = Date.now();
   const force = options.force ?? false;
+  const skipRecords = options.skipRecords ?? false;
 
   let totalNewMatches = 0;
   let totalFetchedMatches = 0;
   let pageCount = 0;
 
   logger.info(
-    `[backfill:${gameType}] 開始 (from=${options.fromDateJst ?? '全期間'}, force=${force})`,
+    `[backfill:${gameType}] 開始 (from=${options.fromDateJst ?? '全期間'}, force=${force}, skipRecords=${skipRecords})`,
   );
 
-  while (cursorEndMs >= startMs) {
+  while (!skipRecords && cursorEndMs >= startMs) {
     pageCount += 1;
     const res = await client.fetchPlayerRecords(gameType, {
       startMs,

@@ -16,6 +16,7 @@ export interface AmaeApiResponse<T = unknown> {
   readonly statusText: string;
   readonly rateLimited: boolean;
   readonly serverError: boolean;
+  readonly networkError: boolean;
   readonly url: string;
   readonly data: T | null;
   readonly rawText: string;
@@ -65,9 +66,6 @@ export class AmaeApiClient {
   }
 
   private async requestJson<T = unknown>(url: string): Promise<AmaeApiResponse<T>> {
-    await this.waitInterval();
-    this.lastRequestAt = Date.now();
-
     const headers: Record<string, string> = {
       Accept: 'application/json',
       'User-Agent': 'majsoul-tracker/0.1.0 (personal local stats tracker)',
@@ -76,7 +74,49 @@ export class AmaeApiClient {
       headers['Authorization'] = `Bearer ${this.apiKey}`;
     }
 
-    const res = await fetch(url, { method: 'GET', headers });
+    const maxNetworkRetries = 3;
+    let res: Response | null = null;
+    let lastNetworkError = '';
+
+    for (let attempt = 0; attempt <= maxNetworkRetries; attempt += 1) {
+      await this.waitInterval();
+      this.lastRequestAt = Date.now();
+      try {
+        res = await fetch(url, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(30_000),
+        });
+        break;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const cause =
+          err instanceof Error && err.cause instanceof Error ? ` (${err.cause.message})` : '';
+        lastNetworkError = `${msg}${cause}`;
+        if (attempt < maxNetworkRetries) {
+          const backoffMs = 5000 * 2 ** attempt;
+          console.warn(
+            `[network] 一時的な通信エラー (${lastNetworkError}) — ${backoffMs / 1000}秒後にリトライ (${attempt + 1}/${maxNetworkRetries})`,
+          );
+          await sleep(backoffMs);
+        }
+      }
+    }
+
+    if (!res) {
+      return {
+        ok: false,
+        status: 0,
+        statusText: 'Network Error',
+        rateLimited: false,
+        serverError: false,
+        networkError: true,
+        url,
+        data: null,
+        rawText: lastNetworkError,
+      };
+    }
+
     const rawText = await res.text();
     const rateLimited = res.status === 429;
     const serverError = res.status >= 500;
@@ -96,6 +136,7 @@ export class AmaeApiClient {
       statusText: res.statusText,
       rateLimited,
       serverError,
+      networkError: false,
       url,
       data,
       rawText,
