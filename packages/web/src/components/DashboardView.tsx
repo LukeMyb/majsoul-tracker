@@ -45,6 +45,81 @@ interface RankMilestoneEvent {
   readonly cumulativeGradingScore: number;
 }
 
+const DEFAULT_PT_LINE_COLOR = '#38bdf8';
+
+const LEVEL_TIER_META: Readonly<Record<number, { readonly label: string; readonly color: string }>> = {
+  1: { label: '初心', color: '#94a3b8' },
+  2: { label: '雀士', color: '#38bdf8' },
+  3: { label: '雀傑', color: '#facc15' },
+  4: { label: '雀豪', color: '#c86d2d' },
+  5: { label: '雀聖', color: '#e11d48' },
+  6: { label: '魂天', color: '#a855f7' },
+  7: { label: '魂天', color: '#a855f7' },
+};
+
+function getLevelTier(level: number | null | undefined): number | null {
+  if (typeof level !== 'number' || !Number.isInteger(level) || level <= 0) {
+    return null;
+  }
+  return Math.floor((level % 1000) / 100);
+}
+
+function getLevelColor(level: number | null | undefined): string {
+  const tier = getLevelTier(level);
+  if (tier === null) return DEFAULT_PT_LINE_COLOR;
+  return LEVEL_TIER_META[tier]?.color ?? DEFAULT_PT_LINE_COLOR;
+}
+
+interface VisualMapPiece {
+  readonly gte: number;
+  readonly lt?: number;
+  readonly lte?: number;
+  readonly color: string;
+}
+
+function buildRankColorPieces(
+  series: readonly { readonly level: number | null }[],
+): { pieces: VisualMapPiece[]; presentTiers: Array<{ label: string; color: string }> } {
+  if (series.length === 0) {
+    return { pieces: [], presentTiers: [] };
+  }
+
+  const colors: string[] = [];
+  const seenTierLabels = new Map<string, string>();
+  let hasAnyLevel = false;
+  let lastColor = DEFAULT_PT_LINE_COLOR;
+
+  for (const p of series) {
+    const tier = getLevelTier(p.level);
+    if (tier !== null && LEVEL_TIER_META[tier]) {
+      hasAnyLevel = true;
+      const meta = LEVEL_TIER_META[tier]!;
+      lastColor = meta.color;
+      if (!seenTierLabels.has(meta.label)) {
+        seenTierLabels.set(meta.label, meta.color);
+      }
+    }
+    colors.push(lastColor);
+  }
+
+  if (!hasAnyLevel) {
+    return { pieces: [], presentTiers: [] };
+  }
+
+  const pieces: VisualMapPiece[] = [];
+  let segStart = 0;
+  for (let i = 1; i < colors.length; i += 1) {
+    if (colors[i] !== colors[segStart]) {
+      pieces.push({ gte: segStart, lt: i, color: colors[segStart]! });
+      segStart = i;
+    }
+  }
+  pieces.push({ gte: segStart, lte: colors.length - 1, color: colors[segStart]! });
+
+  const presentTiers = [...seenTierLabels.entries()].map(([label, color]) => ({ label, color }));
+  return { pieces, presentTiers };
+}
+
 function formatMetric(value: number | null, fmt: MetricFormat): string {
   switch (fmt) {
     case 'percent':
@@ -118,6 +193,11 @@ export function DashboardView({
     }
     return events;
   }, [matches]);
+
+  const { pieces: rankColorPieces, presentTiers: presentRankTiers } = useMemo(
+    () => buildRankColorPieces(matches?.series ?? []),
+    [matches],
+  );
 
   const chartOption = useMemo<EChartsCoreOption>(() => {
     const series = matches?.series ?? [];
@@ -230,14 +310,17 @@ export function DashboardView({
             const cumStr = formatSignedInteger(point.cumulativeGradingScore);
             const deltaStr = formatSignedInteger(point.gradingScore);
             const levelLabel = formatLevelLabel(point.level);
+            const levelColor = getLevelColor(point.level);
             const rankEvent = rankEventByIdx.get(idx);
 
             const lines = [
               `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
-              `<div>累積段位pt: <strong style="color:#38bdf8;">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+              `<div>累積段位pt: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
             ];
             if (levelLabel) {
-              lines.push(`<div>段位: <strong style="color:#e2e8f0;">${levelLabel}</strong></div>`);
+              lines.push(
+                `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong></div>`,
+              );
             }
             if (rankEvent) {
               const color = rankEvent.isPromotion ? '#6ee7b7' : '#fda4af';
@@ -261,6 +344,18 @@ export function DashboardView({
           axisLabel: { color: '#94a3b8', fontSize: 11 },
           splitLine: { lineStyle: { color: '#1e293b' } },
         },
+        ...(rankColorPieces.length > 0
+          ? {
+              visualMap: {
+                type: 'piecewise',
+                show: false,
+                dimension: 0,
+                seriesIndex: 0,
+                pieces: rankColorPieces,
+                outOfRange: { color: DEFAULT_PT_LINE_COLOR },
+              },
+            }
+          : {}),
         series: [
           {
             name: '累積段位pt',
@@ -268,8 +363,14 @@ export function DashboardView({
             data: series.map((p) => p.cumulativeGradingScore),
             smooth: false,
             showSymbol: series.length <= 60,
-            lineStyle: { width: 2, color: '#38bdf8' },
-            areaStyle: { color: 'rgba(56, 189, 248, 0.12)' },
+            lineStyle:
+              rankColorPieces.length > 0
+                ? { width: 2 }
+                : { width: 2, color: DEFAULT_PT_LINE_COLOR },
+            areaStyle:
+              rankColorPieces.length > 0
+                ? { opacity: 0.14 }
+                : { color: 'rgba(56, 189, 248, 0.12)' },
             markPoint: {
               silent: true,
               data: rankMilestonePoints,
@@ -361,6 +462,7 @@ export function DashboardView({
     matches,
     milestones,
     rankMilestones,
+    rankColorPieces,
     showRankMilestones,
     maWindow,
     chartMode,
@@ -579,9 +681,25 @@ export function DashboardView({
               ))}
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              {showRankMilestones && rankMilestones.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {presentRankTiers.length > 0 && (
                 <div className="hidden items-center gap-2 text-[11px] sm:flex">
+                  {presentRankTiers.map((tier) => (
+                    <span
+                      key={tier.label}
+                      className="inline-flex items-center gap-1 text-slate-300"
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: tier.color }}
+                      />
+                      {tier.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {showRankMilestones && rankMilestones.length > 0 && (
+                <div className="hidden items-center gap-2 border-l border-slate-700/80 pl-2 text-[11px] sm:flex">
                   <span className="inline-flex items-center gap-1 text-emerald-300">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     ↑昇段
