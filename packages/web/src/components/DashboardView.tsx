@@ -382,37 +382,27 @@ export function DashboardView({
         rankEventByIdx.set(ev.idx, ev);
       }
 
-      const minGap = Math.max(1, Math.floor(series.length * 0.06));
-      let lastIdx = -Infinity;
-      let staggerTier = 0;
-
       const rankMilestoneLines = showRankMilestones
         ? rankMilestones.map((ev) => {
-            if (ev.idx - lastIdx < minGap) {
-              staggerTier = (staggerTier + 1) % 3;
-            } else {
-              staggerTier = 0;
-            }
-            lastIdx = ev.idx;
-
             const arrow = ev.isPromotion ? '↑' : '↓';
             return {
               xAxis: ev.idx,
               name: `${ev.dateJst} ${ev.fromLabel} → ${ev.toLabel}`,
               label: {
+                show: false,
                 position: 'end' as const,
                 rotate: 0,
-                offset: [0, staggerTier * 20 + 22],
+                offset: [0, 22],
                 formatter: `${arrow}${ev.toLabel}`,
                 color: ev.isPromotion ? '#6ee7b7' : '#fda4af',
                 backgroundColor: ev.isPromotion
-                  ? 'rgba(6, 78, 59, 0.88)'
-                  : 'rgba(136, 19, 55, 0.88)',
+                  ? 'rgba(6, 78, 59, 0.92)'
+                  : 'rgba(136, 19, 55, 0.92)',
                 borderColor: ev.isPromotion
-                  ? 'rgba(16, 185, 129, 0.45)'
-                  : 'rgba(244, 63, 94, 0.45)',
+                  ? 'rgba(16, 185, 129, 0.55)'
+                  : 'rgba(244, 63, 94, 0.55)',
                 borderWidth: 1,
-                padding: [2, 5],
+                padding: [2, 6],
                 borderRadius: 3,
                 fontSize: 10,
               },
@@ -420,6 +410,15 @@ export function DashboardView({
                 color: ev.isPromotion ? 'rgba(16, 185, 129, 0.55)' : 'rgba(244, 63, 94, 0.55)',
                 type: 'dotted' as const,
                 width: 1.5,
+              },
+              emphasis: {
+                label: {
+                  show: true,
+                },
+                lineStyle: {
+                  color: ev.isPromotion ? '#10b981' : '#f43f5e',
+                  width: 2.2,
+                },
               },
             };
           })
