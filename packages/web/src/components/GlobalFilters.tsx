@@ -1,28 +1,42 @@
-import { Calendar, Filter } from 'lucide-react';
+import { useState } from 'react';
+import { Calendar, Filter, Hash } from 'lucide-react';
 import { daysAgoJst, getModesForGameType, todayJst } from '@majsoul-tracker/shared';
 import type { GameType, Milestone, ModeId } from '@majsoul-tracker/shared';
 
+export type RangeMode = 'date' | 'count';
+
 interface GlobalFiltersProps {
   readonly gameType: GameType;
+  readonly rangeMode: RangeMode;
+  readonly onChangeRangeMode: (mode: RangeMode) => void;
   readonly from: string;
   readonly to: string;
   readonly onChangeRange: (from: string, to: string) => void;
+  readonly recentMatches: number;
+  readonly onChangeRecentMatches: (count: number) => void;
   readonly selectedModes: readonly ModeId[];
   readonly onChangeModes: (modes: readonly ModeId[]) => void;
   readonly milestones: readonly Milestone[];
   readonly showDateRange?: boolean;
 }
 
+const RECENT_PRESETS = [20, 50, 100, 200, 500] as const;
+
 export function GlobalFilters({
   gameType,
+  rangeMode,
+  onChangeRangeMode,
   from,
   to,
   onChangeRange,
+  recentMatches,
+  onChangeRecentMatches,
   selectedModes,
   onChangeModes,
   milestones,
   showDateRange = true,
 }: GlobalFiltersProps) {
+  const [countInput, setCountInput] = useState(String(recentMatches));
   const modeDefs = getModesForGameType(gameType);
   const allModeIds = modeDefs.map((m) => m.id);
   const eastModeIds = modeDefs.filter((m) => m.length === 'east').map((m) => m.id);
@@ -30,6 +44,26 @@ export function GlobalFilters({
 
   const today = todayJst();
   const thisMonthStart = `${today.slice(0, 7)}-01`;
+
+  const applyRecentPreset = (count: number) => {
+    setCountInput(String(count));
+    onChangeRecentMatches(count);
+  };
+
+  const handleCountInputChange = (raw: string) => {
+    setCountInput(raw);
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed >= 1) {
+      onChangeRecentMatches(parsed);
+    }
+  };
+
+  const handleCountInputBlur = () => {
+    const parsed = Number(countInput);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      setCountInput(String(recentMatches));
+    }
+  };
 
   const toggleMode = (id: ModeId) => {
     if (selectedModes.includes(id)) {
@@ -46,75 +80,144 @@ export function GlobalFilters({
   return (
     <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3.5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        {/* 期間指定 */}
+        {/* 期間指定（日付 / 試合数） */}
         {showDateRange && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
-              <Calendar className="h-3.5 w-3.5" />
-              期間
+              {rangeMode === 'date' ? (
+                <Calendar className="h-3.5 w-3.5" />
+              ) : (
+                <Hash className="h-3.5 w-3.5" />
+              )}
+              範囲
             </span>
 
-            <div className="flex flex-wrap items-center gap-1">
-              {[
-                { label: '全期間', f: '', t: '' },
-                { label: '直近7日', f: daysAgoJst(6), t: today },
-                { label: '直近30日', f: daysAgoJst(29), t: today },
-                { label: '直近90日', f: daysAgoJst(89), t: today },
-                { label: '今月', f: thisMonthStart, t: today },
-              ].map((preset) => {
-                const active = from === preset.f && to === preset.t;
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => onChangeRange(preset.f, preset.t)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                      active
-                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
-                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-
-              {milestones.length > 0 && (
-                <select
-                  aria-label="マイルストーン以降を選択"
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      onChangeRange(e.target.value, today);
-                    }
-                  }}
-                  className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-amber-300 focus:border-amber-500 focus:outline-none"
-                >
-                  <option value="">マイルストーン以降...</option>
-                  {milestones.map((m) => (
-                    <option key={m.id} value={m.dateJst}>
-                      {m.dateJst} {m.title}
-                    </option>
-                  ))}
-                </select>
-              )}
+            <div className="inline-flex rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
+              <button
+                type="button"
+                onClick={() => onChangeRangeMode('date')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                  rangeMode === 'date'
+                    ? 'bg-slate-700 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                日付
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeRangeMode('count')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                  rangeMode === 'count'
+                    ? 'bg-slate-700 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                試合数
+              </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <input
-                type="date"
-                value={from}
-                onChange={(e) => onChangeRange(e.target.value, to)}
-                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
-              />
-              <span className="text-xs text-slate-500">〜</span>
-              <input
-                type="date"
-                value={to}
-                onChange={(e) => onChangeRange(from, e.target.value)}
-                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
+            {rangeMode === 'date' ? (
+              <>
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    { label: '全期間', f: '', t: '' },
+                    { label: '直近7日', f: daysAgoJst(6), t: today },
+                    { label: '直近30日', f: daysAgoJst(29), t: today },
+                    { label: '直近90日', f: daysAgoJst(89), t: today },
+                    { label: '今月', f: thisMonthStart, t: today },
+                  ].map((preset) => {
+                    const active = from === preset.f && to === preset.t;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => onChangeRange(preset.f, preset.t)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+
+                  {milestones.length > 0 && (
+                    <select
+                      aria-label="マイルストーン以降を選択"
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          onChangeRange(e.target.value, today);
+                        }
+                      }}
+                      className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-amber-300 focus:border-amber-500 focus:outline-none"
+                    >
+                      <option value="">マイルストーン以降...</option>
+                      {milestones.map((m) => (
+                        <option key={m.id} value={m.dateJst}>
+                          {m.dateJst} {m.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="date"
+                    value={from}
+                    onChange={(e) => onChangeRange(e.target.value, to)}
+                    className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+                  />
+                  <span className="text-xs text-slate-500">〜</span>
+                  <input
+                    type="date"
+                    value={to}
+                    onChange={(e) => onChangeRange(from, e.target.value)}
+                    className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-1">
+                  {RECENT_PRESETS.map((cnt) => {
+                    const active = recentMatches === cnt;
+                    return (
+                      <button
+                        key={cnt}
+                        type="button"
+                        onClick={() => applyRecentPreset(cnt)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition ${
+                          active
+                            ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        直近{cnt}戦
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                  <span>直近</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={10}
+                    value={countInput}
+                    onChange={(e) => handleCountInputChange(e.target.value)}
+                    onBlur={handleCountInputBlur}
+                    className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none"
+                  />
+                  <span>戦</span>
+                </label>
+              </>
+            )}
           </div>
         )}
 

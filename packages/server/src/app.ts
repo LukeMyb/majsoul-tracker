@@ -93,6 +93,124 @@ function parseDateParam(
   return { ok: true, value: trimmed };
 }
 
+function parseIntRangeParam(
+  raw: string | undefined,
+  fieldName: string,
+  minValue: number,
+): { ok: true; value: number | undefined } | { ok: false; error: string } {
+  if (!raw || raw.trim() === '') {
+    return { ok: true, value: undefined };
+  }
+  const num = Number(raw.trim());
+  if (!Number.isInteger(num) || num < minValue) {
+    return {
+      ok: false,
+      error: `不正な ${fieldName} です: "${raw}" (${minValue} 以上の整数を指定してください)`,
+    };
+  }
+  return { ok: true, value: num };
+}
+
+interface PeriodQueryParams {
+  readonly gameType: GameType;
+  readonly modeIds: readonly ModeId[];
+  readonly from?: string;
+  readonly to?: string;
+  readonly recent?: number;
+  readonly skip?: number;
+  readonly includeRawJson?: boolean;
+}
+
+interface ResolvedPeriodData {
+  readonly ascMatches: MatchRecord[];
+  readonly dailyStats: DailyStatsRecord[];
+  readonly extendedStatsList: PlayerExtendedStats[];
+  readonly resolvedFrom: string | null;
+  readonly resolvedTo: string | null;
+}
+
+function resolvePeriodData(
+  repo: TrackerRepository,
+  params: PeriodQueryParams,
+): ResolvedPeriodData {
+  const { gameType, modeIds, from, to, recent, skip, includeRawJson = false } = params;
+
+  if (recent !== undefined || skip !== undefined) {
+    const offset = skip ?? 0;
+    const descMatches =
+      recent !== undefined
+        ? repo.queryMatches(
+            { gameType, modeIds },
+            { order: 'desc', limit: recent, offset, includeRawJson },
+          )
+        : repo
+            .queryMatches({ gameType, modeIds }, { order: 'desc', includeRawJson })
+            .slice(offset);
+
+    const ascMatches = [...descMatches].reverse();
+    if (ascMatches.length === 0) {
+      return {
+        ascMatches: [],
+        dailyStats: [],
+        extendedStatsList: [],
+        resolvedFrom: null,
+        resolvedTo: null,
+      };
+    }
+
+    const minDate = ascMatches[0]!.dateJst;
+    const maxDate = ascMatches[ascMatches.length - 1]!.dateJst;
+    const rawDailyStats = repo.queryDailyStats({
+      gameType,
+      modeIds,
+      from: minDate,
+      to: maxDate,
+    });
+
+    const selectedCountByKey = new Map<string, number>();
+    for (const m of ascMatches) {
+      const key = `${m.dateJst}#${m.modeId}`;
+      selectedCountByKey.set(key, (selectedCountByKey.get(key) ?? 0) + 1);
+    }
+
+    const dailyStats: DailyStatsRecord[] = [];
+    const extendedStatsList: PlayerExtendedStats[] = [];
+    for (const d of rawDailyStats) {
+      const selectedCount = selectedCountByKey.get(`${d.dateJst}#${d.modeId}`) ?? 0;
+      if (selectedCount <= 0) continue;
+      dailyStats.push(d);
+      if (d.matchCount > 0 && selectedCount < d.matchCount) {
+        const ratio = selectedCount / d.matchCount;
+        extendedStatsList.push({
+          ...d.extendedStats,
+          count: Math.round(d.extendedStats.count * ratio),
+        });
+      } else {
+        extendedStatsList.push(d.extendedStats);
+      }
+    }
+
+    return {
+      ascMatches,
+      dailyStats,
+      extendedStatsList,
+      resolvedFrom: minDate,
+      resolvedTo: maxDate,
+    };
+  }
+
+  const filter = { gameType, from, to, modeIds };
+  const ascMatches = repo.queryMatches(filter, { order: 'asc', includeRawJson });
+  const dailyStats = repo.queryDailyStats(filter);
+  return {
+    ascMatches,
+    dailyStats,
+    extendedStatsList: dailyStats.map((d) => d.extendedStats),
+    resolvedFrom: from ?? null,
+    resolvedTo: to ?? null,
+  };
+}
+
 function parseModesParam(
   raw: string | undefined,
   gameType: GameType,
@@ -316,28 +434,29 @@ export function createApp(deps: ServerDependencies): Hono {
     const to = parseDateParam(c.req.query('to'), 'to');
     if (!to.ok) return c.json({ error: to.error }, 400);
 
+    const recent = parseIntRangeParam(c.req.query('recent'), 'recent', 1);
+    if (!recent.ok) return c.json({ error: recent.error }, 400);
+
+    const skip = parseIntRangeParam(c.req.query('skip'), 'skip', 0);
+    if (!skip.ok) return c.json({ error: skip.error }, 400);
+
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
 
-    const filter = {
+    const resolved = resolvePeriodData(repo, {
       gameType: gt.value,
       from: from.value,
       to: to.value,
+      recent: recent.value,
+      skip: skip.value,
       modeIds: modes.value,
-    };
-
-    const matches = repo.queryMatches(filter, { order: 'asc' });
-    const dailyStats = repo.queryDailyStats(filter);
-    const overview = aggregateOverview(
-      gt.value,
-      matches,
-      dailyStats.map((d) => d.extendedStats),
-    );
+    });
+    const overview = aggregateOverview(gt.value, resolved.ascMatches, resolved.extendedStatsList);
 
     const response: OverviewResponse = {
       gameType: gt.value,
-      from: from.value ?? null,
-      to: to.value ?? null,
+      from: resolved.resolvedFrom,
+      to: resolved.resolvedTo,
       modeIds: modes.value,
       basic: overview.basic,
       extended: overview.extended,
@@ -353,34 +472,64 @@ export function createApp(deps: ServerDependencies): Hono {
     if (!fromA.ok) return c.json({ error: fromA.error }, 400);
     const toA = parseDateParam(c.req.query('toA'), 'toA');
     if (!toA.ok) return c.json({ error: toA.error }, 400);
+    const recentA = parseIntRangeParam(c.req.query('recentA'), 'recentA', 1);
+    if (!recentA.ok) return c.json({ error: recentA.error }, 400);
+    const skipA = parseIntRangeParam(c.req.query('skipA'), 'skipA', 0);
+    if (!skipA.ok) return c.json({ error: skipA.error }, 400);
 
     const fromB = parseDateParam(c.req.query('fromB'), 'fromB');
     if (!fromB.ok) return c.json({ error: fromB.error }, 400);
     const toB = parseDateParam(c.req.query('toB'), 'toB');
     if (!toB.ok) return c.json({ error: toB.error }, 400);
+    const recentB = parseIntRangeParam(c.req.query('recentB'), 'recentB', 1);
+    if (!recentB.ok) return c.json({ error: recentB.error }, 400);
+    const skipB = parseIntRangeParam(c.req.query('skipB'), 'skipB', 0);
+    if (!skipB.ok) return c.json({ error: skipB.error }, 400);
 
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
 
-    const filterA = { gameType: gt.value, from: fromA.value, to: toA.value, modeIds: modes.value };
-    const filterB = { gameType: gt.value, from: fromB.value, to: toB.value, modeIds: modes.value };
+    const resolvedA = resolvePeriodData(repo, {
+      gameType: gt.value,
+      from: fromA.value,
+      to: toA.value,
+      recent: recentA.value,
+      skip: skipA.value,
+      modeIds: modes.value,
+    });
+    const resolvedB = resolvePeriodData(repo, {
+      gameType: gt.value,
+      from: fromB.value,
+      to: toB.value,
+      recent: recentB.value,
+      skip: skipB.value,
+      modeIds: modes.value,
+    });
 
     const overviewA = aggregateOverview(
       gt.value,
-      repo.queryMatches(filterA, { order: 'asc' }),
-      repo.queryDailyStats(filterA).map((d) => d.extendedStats),
+      resolvedA.ascMatches,
+      resolvedA.extendedStatsList,
     );
     const overviewB = aggregateOverview(
       gt.value,
-      repo.queryMatches(filterB, { order: 'asc' }),
-      repo.queryDailyStats(filterB).map((d) => d.extendedStats),
+      resolvedB.ascMatches,
+      resolvedB.extendedStatsList,
     );
 
     const response: CompareResponse = {
       gameType: gt.value,
       modeIds: modes.value,
-      periodA: { from: fromA.value ?? null, to: toA.value ?? null, overview: overviewA },
-      periodB: { from: fromB.value ?? null, to: toB.value ?? null, overview: overviewB },
+      periodA: {
+        from: resolvedA.resolvedFrom,
+        to: resolvedA.resolvedTo,
+        overview: overviewA,
+      },
+      periodB: {
+        from: resolvedB.resolvedFrom,
+        to: resolvedB.resolvedTo,
+        overview: overviewB,
+      },
       diff: {
         basic: computeBasicDiff(overviewA.basic, overviewB.basic),
         extended: computeExtendedDiff(overviewA.extended, overviewB.extended),
@@ -397,6 +546,10 @@ export function createApp(deps: ServerDependencies): Hono {
     if (!from.ok) return c.json({ error: from.error }, 400);
     const to = parseDateParam(c.req.query('to'), 'to');
     if (!to.ok) return c.json({ error: to.error }, 400);
+    const recent = parseIntRangeParam(c.req.query('recent'), 'recent', 1);
+    if (!recent.ok) return c.json({ error: recent.error }, 400);
+    const skip = parseIntRangeParam(c.req.query('skip'), 'skip', 0);
+    if (!skip.ok) return c.json({ error: skip.error }, 400);
 
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
@@ -410,16 +563,21 @@ export function createApp(deps: ServerDependencies): Hono {
     }
     const granularity: TrendGranularity = rawGranularity;
 
-    const filter = { gameType: gt.value, from: from.value, to: to.value, modeIds: modes.value };
-    const matches = repo.queryMatches(filter, { order: 'asc' });
-    const dailyStats = repo.queryDailyStats(filter);
+    const resolved = resolvePeriodData(repo, {
+      gameType: gt.value,
+      from: from.value,
+      to: to.value,
+      recent: recent.value,
+      skip: skip.value,
+      modeIds: modes.value,
+    });
 
     const bucketMap = new Map<
       string,
       { matches: MatchRecord[]; stats: PlayerExtendedStats[] }
     >();
 
-    for (const m of matches) {
+    for (const m of resolved.ascMatches) {
       const key = getBucketKey(m.dateJst, granularity);
       let entry = bucketMap.get(key);
       if (!entry) {
@@ -429,14 +587,16 @@ export function createApp(deps: ServerDependencies): Hono {
       entry.matches.push(m);
     }
 
-    for (const d of dailyStats) {
+    for (let i = 0; i < resolved.dailyStats.length; i += 1) {
+      const d = resolved.dailyStats[i]!;
+      const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
       const key = getBucketKey(d.dateJst, granularity);
       let entry = bucketMap.get(key);
       if (!entry) {
         entry = { matches: [], stats: [] };
         bucketMap.set(key, entry);
       }
-      entry.stats.push(d.extendedStats);
+      entry.stats.push(extStat);
     }
 
     const sortedKeys = [...bucketMap.keys()].sort((a, b) => a.localeCompare(b));
@@ -464,8 +624,8 @@ export function createApp(deps: ServerDependencies): Hono {
 
     const response: TrendsResponse = {
       gameType: gt.value,
-      from: from.value ?? null,
-      to: to.value ?? null,
+      from: resolved.resolvedFrom,
+      to: resolved.resolvedTo,
       modeIds: modes.value,
       granularity,
       points,
@@ -481,6 +641,10 @@ export function createApp(deps: ServerDependencies): Hono {
     if (!from.ok) return c.json({ error: from.error }, 400);
     const to = parseDateParam(c.req.query('to'), 'to');
     if (!to.ok) return c.json({ error: to.error }, 400);
+    const recent = parseIntRangeParam(c.req.query('recent'), 'recent', 1);
+    if (!recent.ok) return c.json({ error: recent.error }, 400);
+    const skip = parseIntRangeParam(c.req.query('skip'), 'skip', 0);
+    if (!skip.ok) return c.json({ error: skip.error }, 400);
 
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
@@ -490,16 +654,24 @@ export function createApp(deps: ServerDependencies): Hono {
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 50;
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
 
-    const filter = { gameType: gt.value, from: from.value, to: to.value, modeIds: modes.value };
-    const total = repo.countMatches(filter);
-    const pagedDesc = repo.queryMatches(filter, { order: 'desc', limit, offset });
-    const allAsc = repo.queryMatches(filter, { order: 'asc', includeRawJson: true });
-    const dailyStats = repo.queryDailyStats(filter);
+    const resolved = resolvePeriodData(repo, {
+      gameType: gt.value,
+      from: from.value,
+      to: to.value,
+      recent: recent.value,
+      skip: skip.value,
+      modeIds: modes.value,
+      includeRawJson: true,
+    });
+
+    const total = resolved.ascMatches.length;
+    const pagedDesc = [...resolved.ascMatches].reverse().slice(offset, offset + limit);
 
     const items: MatchListItem[] = pagedDesc.map((m) => {
       const def = getModeDefinition(m.modeId);
+      const { rawJson: _rawJson, ...rest } = m;
       return {
-        ...m,
+        ...rest,
         modeLabel: def?.label ?? `Mode ${m.modeId}`,
         modeShortLabel: def?.shortLabel ?? `M${m.modeId}`,
         paifuUrl: buildPaifuUrl(m.uuid),
@@ -508,14 +680,14 @@ export function createApp(deps: ServerDependencies): Hono {
 
     const response: MatchesResponse = {
       gameType: gt.value,
-      from: from.value ?? null,
-      to: to.value ?? null,
+      from: resolved.resolvedFrom,
+      to: resolved.resolvedTo,
       modeIds: modes.value,
       total,
       limit,
       offset,
       items,
-      series: buildMatchSeries(allAsc, config.playerId, dailyStats),
+      series: buildMatchSeries(resolved.ascMatches, config.playerId, resolved.dailyStats),
     };
     return c.json(response);
   });

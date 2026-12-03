@@ -48,12 +48,14 @@ export function fetchOverview(params: {
   gameType: GameType;
   from?: string;
   to?: string;
+  recent?: number | null;
   modeIds?: readonly ModeId[];
 }): Promise<OverviewResponse> {
   const qs = buildSearchParams({
     gameType: params.gameType,
-    from: params.from,
-    to: params.to,
+    from: params.recent ? undefined : params.from,
+    to: params.recent ? undefined : params.to,
+    recent: params.recent ?? undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
   });
   return requestJson<OverviewResponse>(`/api/overview${qs}`);
@@ -63,16 +65,24 @@ export function fetchCompare(params: {
   gameType: GameType;
   fromA?: string;
   toA?: string;
+  recentA?: number | null;
+  skipA?: number | null;
   fromB?: string;
   toB?: string;
+  recentB?: number | null;
+  skipB?: number | null;
   modeIds?: readonly ModeId[];
 }): Promise<CompareResponse> {
   const qs = buildSearchParams({
     gameType: params.gameType,
     fromA: params.fromA,
     toA: params.toA,
+    recentA: params.recentA ?? undefined,
+    skipA: params.skipA ?? undefined,
     fromB: params.fromB,
     toB: params.toB,
+    recentB: params.recentB ?? undefined,
+    skipB: params.skipB ?? undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
   });
   return requestJson<CompareResponse>(`/api/compare${qs}`);
@@ -82,13 +92,15 @@ export function fetchTrends(params: {
   gameType: GameType;
   from?: string;
   to?: string;
+  recent?: number | null;
   modeIds?: readonly ModeId[];
   granularity: TrendGranularity;
 }): Promise<TrendsResponse> {
   const qs = buildSearchParams({
     gameType: params.gameType,
-    from: params.from,
-    to: params.to,
+    from: params.recent ? undefined : params.from,
+    to: params.recent ? undefined : params.to,
+    recent: params.recent ?? undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
     granularity: params.granularity,
   });
@@ -99,14 +111,16 @@ export function fetchMatches(params: {
   gameType: GameType;
   from?: string;
   to?: string;
+  recent?: number | null;
   modeIds?: readonly ModeId[];
   limit?: number;
   offset?: number;
 }): Promise<MatchesResponse> {
   const qs = buildSearchParams({
     gameType: params.gameType,
-    from: params.from,
-    to: params.to,
+    from: params.recent ? undefined : params.from,
+    to: params.recent ? undefined : params.to,
+    recent: params.recent ?? undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
     limit: params.limit,
     offset: params.offset,

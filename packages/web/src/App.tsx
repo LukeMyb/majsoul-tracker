@@ -20,6 +20,7 @@ import {
 import { CompareView } from './components/CompareView.js';
 import { DashboardView } from './components/DashboardView.js';
 import { GlobalFilters } from './components/GlobalFilters.js';
+import type { RangeMode } from './components/GlobalFilters.js';
 import { Header } from './components/Header.js';
 import type { ActiveTab } from './components/Header.js';
 import { MilestoneDrawer } from './components/MilestoneDrawer.js';
@@ -32,8 +33,10 @@ export default function App() {
   const [gameType, setGameType] = useState<GameType>('pl3');
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
 
+  const [rangeMode, setRangeMode] = useState<RangeMode>('date');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [recentMatches, setRecentMatches] = useState(100);
   const [selectedModes, setSelectedModes] = useState<readonly ModeId[]>(MODE_IDS_BY_GAME_TYPE.pl3);
   const [pageOffset, setPageOffset] = useState(0);
 
@@ -77,14 +80,17 @@ export default function App() {
     setAllMilestones(all.items);
   }, []);
 
+  const activeRecent = rangeMode === 'count' ? recentMatches : null;
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetchOverview({ gameType, from, to, modeIds: selectedModes }),
+      fetchOverview({ gameType, from, to, recent: activeRecent, modeIds: selectedModes }),
       fetchMatches({
         gameType,
         from,
         to,
+        recent: activeRecent,
         modeIds: selectedModes,
         limit: PAGE_LIMIT,
         offset: pageOffset,
@@ -108,7 +114,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [gameType, from, to, selectedModes, pageOffset, refreshTick]);
+  }, [gameType, from, to, activeRecent, selectedModes, pageOffset, refreshTick]);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,9 +139,19 @@ export default function App() {
     setPageOffset(0);
   };
 
+  const handleChangeRangeMode = (nextMode: RangeMode) => {
+    setRangeMode(nextMode);
+    setPageOffset(0);
+  };
+
   const handleChangeRange = (nextFrom: string, nextTo: string) => {
     setFrom(nextFrom);
     setTo(nextTo);
+    setPageOffset(0);
+  };
+
+  const handleChangeRecentMatches = (count: number) => {
+    setRecentMatches(count);
     setPageOffset(0);
   };
 
@@ -202,9 +218,13 @@ export default function App() {
 
         <GlobalFilters
           gameType={gameType}
+          rangeMode={rangeMode}
+          onChangeRangeMode={handleChangeRangeMode}
           from={from}
           to={to}
           onChangeRange={handleChangeRange}
+          recentMatches={recentMatches}
+          onChangeRecentMatches={handleChangeRecentMatches}
           selectedModes={selectedModes}
           onChangeModes={handleChangeModes}
           milestones={milestones}
@@ -239,6 +259,7 @@ export default function App() {
             gameType={gameType}
             from={from}
             to={to}
+            recent={activeRecent}
             selectedModes={selectedModes}
             milestones={milestones}
           />

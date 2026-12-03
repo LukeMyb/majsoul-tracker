@@ -276,5 +276,47 @@ describe('server REST API', () => {
     const app = makeApp();
     const res = await app.request('/api/overview?gameType=pl3&modes=9');
     expect(res.status).toBe(400);
+
+    const badRecent = await app.request('/api/overview?gameType=pl3&recent=0');
+    expect(badRecent.status).toBe(400);
+  });
+
+  it('supports match-count filtering (recent / skip) on overview, matches, and compare', async () => {
+    const app = makeApp();
+
+    const ovRes = await app.request('/api/overview?gameType=pl3&recent=1');
+    expect(ovRes.status).toBe(200);
+    const ovBody = (await ovRes.json()) as OverviewResponse;
+    expect(ovBody.basic.matchCount).toBe(1);
+    expect(ovBody.basic.avgRank).toBeCloseTo(3.0);
+    expect(ovBody.from).toBe('2026-11-10');
+    expect(ovBody.to).toBe('2026-11-10');
+
+    const mtRes = await app.request('/api/matches?gameType=pl3&recent=1');
+    expect(mtRes.status).toBe(200);
+    const mtBody = (await mtRes.json()) as MatchesResponse;
+    expect(mtBody.total).toBe(1);
+    expect(mtBody.items).toHaveLength(1);
+    expect(mtBody.items[0]?.uuid).toBe('u2');
+    expect(mtBody.series).toHaveLength(1);
+
+    const cmpRes = await app.request(
+      '/api/compare?gameType=pl3&recentB=1&skipB=0&recentA=1&skipA=1',
+    );
+    expect(cmpRes.status).toBe(200);
+    const cmpBody = (await cmpRes.json()) as CompareResponse;
+    expect(cmpBody.periodA.from).toBe('2026-11-01');
+    expect(cmpBody.periodA.overview.basic.avgRank).toBeCloseTo(1.0);
+    expect(cmpBody.periodB.from).toBe('2026-11-10');
+    expect(cmpBody.periodB.overview.basic.avgRank).toBeCloseTo(3.0);
+    expect(cmpBody.diff.basic.avgRank).toBeCloseTo(2.0);
+
+    const cmpAllBeforeRes = await app.request(
+      '/api/compare?gameType=pl3&recentB=1&skipB=0&skipA=1',
+    );
+    expect(cmpAllBeforeRes.status).toBe(200);
+    const cmpAllBefore = (await cmpAllBeforeRes.json()) as CompareResponse;
+    expect(cmpAllBefore.periodA.overview.basic.matchCount).toBe(1);
+    expect(cmpAllBefore.periodB.overview.basic.matchCount).toBe(1);
   });
 });

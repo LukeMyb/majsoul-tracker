@@ -73,6 +73,8 @@ function getDiffColorClass(diff: number | null, better: BetterDirection): string
   return improved ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold';
 }
 
+type CompareMode = 'date' | 'count';
+
 export function CompareView({
   gameType,
   selectedModes,
@@ -81,10 +83,17 @@ export function CompareView({
   maxDate,
 }: CompareViewProps) {
   const today = maxDate ?? todayJst();
+  const [compareMode, setCompareMode] = useState<CompareMode>('date');
   const [fromA, setFromA] = useState<string>(() => minDate ?? daysAgoJst(59));
   const [toA, setToA] = useState<string>(() => daysAgoJst(15));
   const [fromB, setFromB] = useState<string>(() => daysAgoJst(14));
   const [toB, setToB] = useState<string>(() => today);
+
+  const [countA, setCountA] = useState<number>(100);
+  const [countAInput, setCountAInput] = useState<string>('100');
+  const [allBeforeA, setAllBeforeA] = useState<boolean>(false);
+  const [countB, setCountB] = useState<number>(100);
+  const [countBInput, setCountBInput] = useState<string>('100');
 
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -92,14 +101,26 @@ export function CompareView({
 
   useEffect(() => {
     let cancelled = false;
-    fetchCompare({
-      gameType,
-      fromA,
-      toA,
-      fromB,
-      toB,
-      modeIds: selectedModes,
-    })
+    const params =
+      compareMode === 'date'
+        ? {
+            gameType,
+            fromA,
+            toA,
+            fromB,
+            toB,
+            modeIds: selectedModes,
+          }
+        : {
+            gameType,
+            recentA: allBeforeA ? null : countA,
+            skipA: countB,
+            recentB: countB,
+            skipB: 0,
+            modeIds: selectedModes,
+          };
+
+    fetchCompare(params)
       .then((res) => {
         if (cancelled) return;
         setData(res);
@@ -115,13 +136,38 @@ export function CompareView({
     return () => {
       cancelled = true;
     };
-  }, [gameType, fromA, toA, fromB, toB, selectedModes]);
+  }, [
+    gameType,
+    compareMode,
+    fromA,
+    toA,
+    fromB,
+    toB,
+    countA,
+    allBeforeA,
+    countB,
+    selectedModes,
+  ]);
 
   const applyMilestoneSplit = (dateJst: string) => {
+    setCompareMode('date');
     setFromA(minDate ?? '');
     setToA(addDaysJst(dateJst, -1));
     setFromB(dateJst);
     setToB(maxDate ?? todayJst());
+  };
+
+  const applyCountPreset = (nextCountB: number, nextCountA: number | null) => {
+    setCompareMode('count');
+    setCountB(nextCountB);
+    setCountBInput(String(nextCountB));
+    if (nextCountA === null) {
+      setAllBeforeA(true);
+    } else {
+      setAllBeforeA(false);
+      setCountA(nextCountA);
+      setCountAInput(String(nextCountA));
+    }
   };
 
   const meta = GAME_TYPE_META[gameType];
@@ -206,28 +252,85 @@ export function CompareView({
       {/* 期間A / 期間B セレクタ */}
       <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-200">
-            期間比較（Before / After）— {meta.label}
-          </h2>
-
-          {milestones.length > 0 && (
-            <div className="flex items-center gap-2">
-              <Flag className="h-3.5 w-3.5 text-amber-400" />
-              <select
-                aria-label="マイルストーン前後で比較"
-                value=""
-                onChange={(e) => {
-                  if (e.target.value) applyMilestoneSplit(e.target.value);
-                }}
-                className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none"
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-200">
+              期間比較（Before / After）— {meta.label}
+            </h2>
+            <div className="inline-flex rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
+              <button
+                type="button"
+                onClick={() => setCompareMode('date')}
+                className={`rounded px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  compareMode === 'date'
+                    ? 'bg-slate-700 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
               >
-                <option value="">マイルストーン前後で自動設定...</option>
-                {milestones.map((m) => (
-                  <option key={m.id} value={m.dateJst}>
-                    {m.dateJst}「{m.title}」の前後を比較
-                  </option>
-                ))}
-              </select>
+                日付で指定
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompareMode('count')}
+                className={`rounded px-2.5 py-0.5 text-[11px] font-medium transition ${
+                  compareMode === 'count'
+                    ? 'bg-slate-700 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                試合数で指定
+              </button>
+            </div>
+          </div>
+
+          {compareMode === 'date' ? (
+            milestones.length > 0 && (
+              <div className="flex items-center gap-2">
+                <Flag className="h-3.5 w-3.5 text-amber-400" />
+                <select
+                  aria-label="マイルストーン前後で比較"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) applyMilestoneSplit(e.target.value);
+                  }}
+                  className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="">マイルストーン前後で自動設定...</option>
+                  {milestones.map((m) => (
+                    <option key={m.id} value={m.dateJst}>
+                      {m.dateJst}「{m.title}」の前後を比較
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )
+          ) : (
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { label: '直近50戦 vs 前50戦', b: 50, a: 50 },
+                  { label: '直近100戦 vs 前100戦', b: 100, a: 100 },
+                  { label: '直近200戦 vs 前200戦', b: 200, a: 200 },
+                  { label: '直近100戦 vs それ以前すべて', b: 100, a: null },
+                ] as const
+              ).map((preset) => {
+                const active =
+                  countB === preset.b &&
+                  (preset.a === null ? allBeforeA : !allBeforeA && countA === preset.a);
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => applyCountPreset(preset.b, preset.a)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      active
+                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -240,21 +343,69 @@ export function CompareView({
                 {basicA?.matchCount ?? 0}戦 / {extA?.roundCount ?? 0}局
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={fromA}
-                onChange={(e) => setFromA(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
-              />
-              <span className="text-xs text-slate-500">〜</span>
-              <input
-                type="date"
-                value={toA}
-                onChange={(e) => setToA(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
-              />
-            </div>
+            {compareMode === 'date' ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={fromA}
+                  onChange={(e) => setFromA(e.target.value)}
+                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
+                />
+                <span className="text-xs text-slate-500">〜</span>
+                <input
+                  type="date"
+                  value={toA}
+                  onChange={(e) => setToA(e.target.value)}
+                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                    <span>その前の</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={10}
+                      disabled={allBeforeA}
+                      value={countAInput}
+                      onChange={(e) => {
+                        setCountAInput(e.target.value);
+                        const parsed = Number(e.target.value);
+                        if (Number.isInteger(parsed) && parsed >= 1) {
+                          setCountA(parsed);
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = Number(countAInput);
+                        if (!Number.isInteger(parsed) || parsed < 1) {
+                          setCountAInput(String(countA));
+                        }
+                      }}
+                      className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-sky-500 focus:outline-none disabled:opacity-40"
+                    />
+                    <span>戦</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setAllBeforeA((v) => !v)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      allBeforeA
+                        ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                        : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    それ以前すべて
+                  </button>
+                </div>
+                <div className="text-[11px] text-slate-500 tabular-nums">
+                  {data?.periodA.from && data?.periodA.to
+                    ? `対象日: ${data.periodA.from} 〜 ${data.periodA.to}`
+                    : '対象対局なし'}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-center">
@@ -268,21 +419,55 @@ export function CompareView({
                 {basicB?.matchCount ?? 0}戦 / {extB?.roundCount ?? 0}局
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={fromB}
-                onChange={(e) => setFromB(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
-              />
-              <span className="text-xs text-slate-500">〜</span>
-              <input
-                type="date"
-                value={toB}
-                onChange={(e) => setToB(e.target.value)}
-                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
+            {compareMode === 'date' ? (
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={fromB}
+                  onChange={(e) => setFromB(e.target.value)}
+                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+                />
+                <span className="text-xs text-slate-500">〜</span>
+                <input
+                  type="date"
+                  value={toB}
+                  onChange={(e) => setToB(e.target.value)}
+                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-200">
+                  <span>直近</span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={10}
+                    value={countBInput}
+                    onChange={(e) => {
+                      setCountBInput(e.target.value);
+                      const parsed = Number(e.target.value);
+                      if (Number.isInteger(parsed) && parsed >= 1) {
+                        setCountB(parsed);
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = Number(countBInput);
+                      if (!Number.isInteger(parsed) || parsed < 1) {
+                        setCountBInput(String(countB));
+                      }
+                    }}
+                    className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none"
+                  />
+                  <span>戦</span>
+                </label>
+                <div className="text-[11px] text-slate-500 tabular-nums">
+                  {data?.periodB.from && data?.periodB.to
+                    ? `対象日: ${data.periodB.from} 〜 ${data.periodB.to}`
+                    : '対象対局なし'}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </section>
