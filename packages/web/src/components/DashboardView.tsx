@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
-import { GAME_TYPE_META } from '@majsoul-tracker/shared';
+import { formatLevelLabel, GAME_TYPE_META } from '@majsoul-tracker/shared';
 import type {
   GameType,
   MatchesResponse,
@@ -32,6 +32,18 @@ interface DashboardViewProps {
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
 type ChartMode = 'rank' | 'pt';
+
+interface RankMilestoneEvent {
+  readonly idx: number;
+  readonly matchIndex: number;
+  readonly dateJst: string;
+  readonly fromLevel: number;
+  readonly toLevel: number;
+  readonly fromLabel: string;
+  readonly toLabel: string;
+  readonly isPromotion: boolean;
+  readonly cumulativeGradingScore: number;
+}
 
 function formatMetric(value: number | null, fmt: MetricFormat): string {
   switch (fmt) {
@@ -75,9 +87,37 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [maWindow, setMaWindow] = useState<MaWindow>('ma20');
   const [chartMode, setChartMode] = useState<ChartMode>('rank');
+  const [showRankMilestones, setShowRankMilestones] = useState(true);
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
+
+  const rankMilestones = useMemo<readonly RankMilestoneEvent[]>(() => {
+    const series = matches?.series ?? [];
+    const events: RankMilestoneEvent[] = [];
+    let prevLevel: number | null = null;
+    for (let i = 0; i < series.length; i += 1) {
+      const p = series[i]!;
+      if (p.level === null) continue;
+      if (prevLevel !== null && p.level !== prevLevel) {
+        const fromLabel = formatLevelLabel(prevLevel) ?? String(prevLevel);
+        const toLabel = formatLevelLabel(p.level) ?? String(p.level);
+        events.push({
+          idx: i,
+          matchIndex: p.index,
+          dateJst: p.dateJst,
+          fromLevel: prevLevel,
+          toLevel: p.level,
+          fromLabel,
+          toLabel,
+          isPromotion: p.level > prevLevel,
+          cumulativeGradingScore: p.cumulativeGradingScore,
+        });
+      }
+      prevLevel = p.level;
+    }
+    return events;
+  }, [matches]);
 
   const chartOption = useMemo<EChartsCoreOption>(() => {
     const series = matches?.series ?? [];
@@ -109,6 +149,69 @@ export function DashboardView({
       .filter((v): v is NonNullable<typeof v> => v !== null);
 
     if (chartMode === 'pt') {
+      const rankEventByIdx = new Map<number, RankMilestoneEvent>();
+      for (const ev of rankMilestones) {
+        rankEventByIdx.set(ev.idx, ev);
+      }
+
+      const minGap = Math.max(1, Math.floor(series.length * 0.06));
+      let lastIdx = -Infinity;
+      let staggerTier = 0;
+
+      const rankMilestoneLines = showRankMilestones
+        ? rankMilestones.map((ev) => {
+            if (ev.idx - lastIdx < minGap) {
+              staggerTier = (staggerTier + 1) % 3;
+            } else {
+              staggerTier = 0;
+            }
+            lastIdx = ev.idx;
+
+            const arrow = ev.isPromotion ? '↑' : '↓';
+            return {
+              xAxis: ev.idx,
+              name: `${ev.dateJst} ${ev.fromLabel} → ${ev.toLabel}`,
+              label: {
+                position: 'end' as const,
+                rotate: 0,
+                offset: [0, staggerTier * 20 + 22],
+                formatter: `${arrow}${ev.toLabel}`,
+                color: ev.isPromotion ? '#6ee7b7' : '#fda4af',
+                backgroundColor: ev.isPromotion
+                  ? 'rgba(6, 78, 59, 0.88)'
+                  : 'rgba(136, 19, 55, 0.88)',
+                borderColor: ev.isPromotion
+                  ? 'rgba(16, 185, 129, 0.45)'
+                  : 'rgba(244, 63, 94, 0.45)',
+                borderWidth: 1,
+                padding: [2, 5],
+                borderRadius: 3,
+                fontSize: 10,
+              },
+              lineStyle: {
+                color: ev.isPromotion ? 'rgba(16, 185, 129, 0.55)' : 'rgba(244, 63, 94, 0.55)',
+                type: 'dotted' as const,
+                width: 1.5,
+              },
+            };
+          })
+        : [];
+
+      const rankMilestonePoints = showRankMilestones
+        ? rankMilestones.map((ev) => ({
+            name: `${ev.isPromotion ? '昇段' : '降段'}: ${ev.fromLabel} → ${ev.toLabel}`,
+            coord: [ev.idx, ev.cumulativeGradingScore],
+            symbol: 'circle',
+            symbolSize: 8,
+            itemStyle: {
+              color: ev.isPromotion ? '#10b981' : '#f43f5e',
+              borderColor: '#0d1117',
+              borderWidth: 1.5,
+            },
+            label: { show: false },
+          }))
+        : [];
+
       return {
         backgroundColor: 'transparent',
         tooltip: {
@@ -116,6 +219,35 @@ export function DashboardView({
           backgroundColor: '#161b22',
           borderColor: '#30363d',
           textStyle: { color: '#e6edf3', fontSize: 12 },
+          formatter: (params: unknown) => {
+            const list = Array.isArray(params) ? params : [params];
+            const first = list[0] as { dataIndex?: number } | undefined;
+            const idx = first?.dataIndex;
+            if (typeof idx !== 'number') return '';
+            const point = series[idx];
+            if (!point) return '';
+
+            const cumStr = formatSignedInteger(point.cumulativeGradingScore);
+            const deltaStr = formatSignedInteger(point.gradingScore);
+            const levelLabel = formatLevelLabel(point.level);
+            const rankEvent = rankEventByIdx.get(idx);
+
+            const lines = [
+              `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
+              `<div>累積段位pt: <strong style="color:#38bdf8;">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+            ];
+            if (levelLabel) {
+              lines.push(`<div>段位: <strong style="color:#e2e8f0;">${levelLabel}</strong></div>`);
+            }
+            if (rankEvent) {
+              const color = rankEvent.isPromotion ? '#6ee7b7' : '#fda4af';
+              const badge = rankEvent.isPromotion ? '↑ 昇段' : '↓ 降段';
+              lines.push(
+                `<div style="margin-top:4px;color:${color};font-weight:600;">${badge}: ${rankEvent.fromLabel} → ${rankEvent.toLabel}</div>`,
+              );
+            }
+            return lines.join('');
+          },
         },
         grid: { left: 52, right: 20, top: 36, bottom: 32 },
         xAxis: {
@@ -138,10 +270,15 @@ export function DashboardView({
             showSymbol: series.length <= 60,
             lineStyle: { width: 2, color: '#38bdf8' },
             areaStyle: { color: 'rgba(56, 189, 248, 0.12)' },
+            markPoint: {
+              silent: true,
+              data: rankMilestonePoints,
+            },
             markLine: {
               symbol: ['none', 'none'],
               data: [
                 { yAxis: 0, lineStyle: { color: '#475569', type: 'dashed' }, label: { show: false } },
+                ...rankMilestoneLines,
                 ...milestoneLines,
               ],
             },
@@ -220,7 +357,16 @@ export function DashboardView({
         },
       ],
     };
-  }, [matches, milestones, maWindow, chartMode, meta.playerCount, meta.baseAvgRank]);
+  }, [
+    matches,
+    milestones,
+    rankMilestones,
+    showRankMilestones,
+    maWindow,
+    chartMode,
+    meta.playerCount,
+    meta.baseAvgRank,
+  ]);
 
   if (loading && !overview) {
     return (
@@ -415,7 +561,7 @@ export function DashboardView({
             </div>
           </div>
 
-          {chartMode === 'rank' && (
+          {chartMode === 'rank' ? (
             <div className="flex items-center gap-1">
               {(['ma20', 'ma50', 'ma100'] as const).map((w) => (
                 <button
@@ -431,6 +577,32 @@ export function DashboardView({
                   {w === 'ma20' ? '20戦MA' : w === 'ma50' ? '50戦MA' : '100戦MA'}
                 </button>
               ))}
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              {showRankMilestones && rankMilestones.length > 0 && (
+                <div className="hidden items-center gap-2 text-[11px] sm:flex">
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    ↑昇段
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-rose-300">
+                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                    ↓降段
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowRankMilestones((v) => !v)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  showRankMilestones
+                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                段位マイルストーン ({rankMilestones.length})
+              </button>
             </div>
           )}
         </div>

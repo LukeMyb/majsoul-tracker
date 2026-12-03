@@ -45,7 +45,9 @@ describe('server REST API', () => {
         rank: 1,
         score: 52000,
         gradingScore: 180,
-        rawJson: '{}',
+        rawJson: JSON.stringify({
+          players: [{ accountId: 106886568, level: 20401 }],
+        }),
       },
       {
         uuid: 'u2',
@@ -57,7 +59,9 @@ describe('server REST API', () => {
         rank: 3,
         score: -1000,
         gradingScore: -190,
-        rawJson: '{}',
+        rawJson: JSON.stringify({
+          players: [{ accountId: 106886568, level: 20402 }],
+        }),
       },
       {
         uuid: 'u3',
@@ -203,7 +207,9 @@ describe('server REST API', () => {
     expect(body.items[0]?.paifuUrl).toBe('https://game.mahjongsoul.com/?paifu=u2');
     expect(body.series).toHaveLength(2);
     expect(body.series[0]?.uuid).toBe('u1');
+    expect(body.series[0]?.level).toBe(20401);
     expect(body.series[1]?.cumulativeGradingScore).toBe(-10);
+    expect(body.series[1]?.level).toBe(20402);
   });
 
   it('CRUD /api/milestones works with gameType filtering including all', async () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aggregateExtendedStats, aggregateMatches, diffNullable } from './aggregation.js';
-import { extractPlayerResult } from './schemas.js';
+import { formatLevelLabel } from './constants.js';
+import { extractPlayerLevel, extractPlayerResult } from './schemas.js';
 import type { PlayerExtendedStats, PlayerRecord } from './schemas.js';
 
 describe('extractPlayerResult', () => {
@@ -207,5 +208,39 @@ describe('diffNullable', () => {
     expect(diffNullable(1.5, 2.0)).toBeCloseTo(0.5);
     expect(diffNullable(null, 2.0)).toBeNull();
     expect(diffNullable(1.5, null)).toBeNull();
+  });
+});
+
+describe('formatLevelLabel', () => {
+  it('formats pl4 and pl3 Mahjong Soul level IDs into Japanese rank labels', () => {
+    expect(formatLevelLabel(10101)).toBe('初心1');
+    expect(formatLevelLabel(10202)).toBe('雀士2');
+    expect(formatLevelLabel(20303)).toBe('雀傑3');
+    expect(formatLevelLabel(20401)).toBe('雀豪1');
+    expect(formatLevelLabel(20402)).toBe('雀豪2');
+    expect(formatLevelLabel(10503)).toBe('雀聖3');
+    expect(formatLevelLabel(10601)).toBe('魂天');
+    expect(formatLevelLabel(20701)).toBe('魂天Lv1');
+    expect(formatLevelLabel(20715)).toBe('魂天Lv15');
+    expect(formatLevelLabel(null)).toBeNull();
+    expect(formatLevelLabel(undefined)).toBeNull();
+    expect(formatLevelLabel(0)).toBeNull();
+  });
+});
+
+describe('extractPlayerLevel', () => {
+  it('extracts the matching player level from rawJson and returns null safely otherwise', () => {
+    const rawJson = JSON.stringify({
+      players: [
+        { accountId: 10, level: 20401 },
+        { accountId: 20, level: 20402 },
+      ],
+    });
+    expect(extractPlayerLevel(rawJson, 10)).toBe(20401);
+    expect(extractPlayerLevel(rawJson, 20)).toBe(20402);
+    expect(extractPlayerLevel(rawJson, 999)).toBeNull();
+    expect(extractPlayerLevel('{}', 10)).toBeNull();
+    expect(extractPlayerLevel('invalid-json', 10)).toBeNull();
+    expect(extractPlayerLevel(undefined, 10)).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 export {
   ALL_MODE_IDS,
+  formatLevelLabel,
   formatModesQueryParam,
   GAME_TYPE_META,
   GAME_TYPES,
@@ -15,6 +16,7 @@ export type { GameType, GameTypeMeta, ModeDefinition, ModeId, RoomTier, RoundLen
 export { daysAgoJst, jstDateToEndMs, jstDateToStartMs, todayJst, toJstDateString } from './date.js';
 
 export {
+  extractPlayerLevel,
   extractPlayerResult,
   GameTypeSchema,
   PlayerExtendedStatsSchema,

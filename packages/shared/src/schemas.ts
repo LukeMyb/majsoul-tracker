@@ -183,3 +183,27 @@ export function extractPlayerResult(
     gradingScore: me.gradingScore,
   };
 }
+
+/**
+ * matches.raw_json から指定プレイヤーの段位ID（level）を安全に抽出する。
+ */
+export function extractPlayerLevel(
+  rawJson: string | undefined,
+  playerId: number,
+): number | null {
+  if (!rawJson) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      players?: Array<{ accountId?: unknown; level?: unknown }>;
+    };
+    if (!Array.isArray(parsed.players)) {
+      return null;
+    }
+    const me = parsed.players.find((p) => p.accountId === playerId);
+    return typeof me?.level === 'number' && Number.isInteger(me.level) ? me.level : null;
+  } catch {
+    return null;
+  }
+}

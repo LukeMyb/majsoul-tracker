@@ -86,3 +86,33 @@ export function getModeDefinition(modeId: number): ModeDefinition | undefined {
 export function formatModesQueryParam(modeIds: readonly number[]): string {
   return modeIds.join('.');
 }
+
+const LEVEL_TIER_LABELS: Readonly<Record<number, string>> = {
+  1: '初心',
+  2: '雀士',
+  3: '雀傑',
+  4: '雀豪',
+  5: '雀聖',
+};
+
+/**
+ * 雀魂の段位ID（例: 10401 / 20402 / 20701）を日本語の段位表記（例: 雀豪1 / 雀豪2 / 魂天Lv1）へ変換する。
+ */
+export function formatLevelLabel(level: number | null | undefined): string | null {
+  if (typeof level !== 'number' || !Number.isInteger(level) || level <= 0) {
+    return null;
+  }
+  const tier = Math.floor((level % 1000) / 100);
+  const sub = level % 100;
+  if (tier === 6) {
+    return sub <= 1 ? '魂天' : `魂天Lv${sub}`;
+  }
+  if (tier === 7) {
+    return `魂天Lv${sub}`;
+  }
+  const tierLabel = LEVEL_TIER_LABELS[tier];
+  if (!tierLabel || sub <= 0) {
+    return null;
+  }
+  return `${tierLabel}${sub}`;
+}

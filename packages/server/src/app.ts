@@ -8,6 +8,7 @@ import {
   buildPaifuUrl,
   computeBasicDiff,
   computeExtendedDiff,
+  extractPlayerLevel,
   getModeDefinition,
   isGameType,
   isValidModeId,
@@ -142,7 +143,10 @@ function getBucketKey(dateJst: string, granularity: TrendGranularity): string {
   return `${y}-${m}-${dd}`;
 }
 
-function buildMatchSeries(ascMatches: readonly MatchRecord[]): MatchSeriesPoint[] {
+function buildMatchSeries(
+  ascMatches: readonly MatchRecord[],
+  playerId: number,
+): MatchSeriesPoint[] {
   const points: MatchSeriesPoint[] = [];
   let rankSum20 = 0;
   let rankSum50 = 0;
@@ -170,6 +174,7 @@ function buildMatchSeries(ascMatches: readonly MatchRecord[]): MatchSeriesPoint[
       score: m.score,
       gradingScore: m.gradingScore,
       cumulativeGradingScore,
+      level: extractPlayerLevel(m.rawJson, playerId),
       ma20: i + 1 >= 20 ? rankSum20 / 20 : null,
       ma50: i + 1 >= 50 ? rankSum50 / 50 : null,
       ma100: i + 1 >= 100 ? rankSum100 / 100 : null,
@@ -388,7 +393,7 @@ export function createApp(deps: ServerDependencies): Hono {
     const filter = { gameType: gt.value, from: from.value, to: to.value, modeIds: modes.value };
     const total = repo.countMatches(filter);
     const pagedDesc = repo.queryMatches(filter, { order: 'desc', limit, offset });
-    const allAsc = repo.queryMatches(filter, { order: 'asc' });
+    const allAsc = repo.queryMatches(filter, { order: 'asc', includeRawJson: true });
 
     const items: MatchListItem[] = pagedDesc.map((m) => {
       const def = getModeDefinition(m.modeId);
@@ -409,7 +414,7 @@ export function createApp(deps: ServerDependencies): Hono {
       limit,
       offset,
       items,
-      series: buildMatchSeries(allAsc),
+      series: buildMatchSeries(allAsc, config.playerId),
     };
     return c.json(response);
   });

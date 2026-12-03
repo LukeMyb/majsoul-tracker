@@ -106,6 +106,7 @@ export interface MatchSeriesPoint {
   readonly score: number;
   readonly gradingScore: number;
   readonly cumulativeGradingScore: number;
+  readonly level: number | null;
   readonly ma20: number | null;
   readonly ma50: number | null;
   readonly ma100: number | null;
