@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { BasicStatsSummary, ExtendedStatsSummary } from './aggregation.js';
+import type { PlayerExtendedStats } from './schemas.js';
 import {
+  aggregateExtendedStatsForAnalysis,
   buildRoomBaseline,
   buildSelfBaseline,
   classifyQuadrant,
@@ -35,14 +37,14 @@ function makeExtended(overrides: Partial<ExtendedStatsSummary> = {}): ExtendedSt
     callRate: 0.34,
     riichiRate: 0.2,
     drawRate: 0.14,
-    blownRate: 0.031,
-    avgPointEfficiency: 1400,
-    dealInPointLoss: 1400,
-    netPointEfficiency: 0,
+    blownRate: 0.083,
+    avgPointEfficiency: 1450,
+    dealInPointLoss: 690,
+    netPointEfficiency: 760,
     avgStartingShanten: 3.37,
     avgStartingShantenDealer: 3.37,
     avgStartingShantenNonDealer: 3.37,
-    avgWinScore: 6300,
+    avgWinScore: 6500,
     tsumoRate: 0.38,
     damaRate: 0.12,
     avgWinTurn: 12.1,
@@ -51,26 +53,26 @@ function makeExtended(overrides: Partial<ExtendedStatsSummary> = {}): ExtendedSt
     dealInWhileCallRate: 0.35,
     riichiWinRate: 0.52,
     riichiDealInRate: 0.135,
-    riichiNonInstantDealInRate: 0.115,
+    riichiNonInstantDealInRate: 0.11,
     riichiDrawRate: 0.19,
     avgRiichiTurn: 9.3,
     riichiNetScore: 2500,
-    firstRiichiRate: 0.52,
+    firstRiichiRate: 0.77,
     chaseRiichiRate: 0.15,
     chasedRiichiRate: 0.195,
     furitenRiichiRate: 0.03,
-    riichiGoodShapeRate: 0.47,
-    riichiMultiWaitRate: 0.08,
+    riichiGoodShapeRate: 0.6,
+    riichiMultiWaitRate: 0.6,
     riichiGoodShape2Rate: 0.47,
     ippatsuRate: 0.2,
-    uraDoraRate: 0.305,
+    uraDoraRate: 0.31,
     riichiAvgIncome: 7700,
     riichiAvgExpense: 5700,
     callWinRate: 0.295,
     callDealInRate: 0.135,
     callDrawRate: 0.14,
     drawTenpaiRate: 0.47,
-    avgBlownScore: 6500,
+    avgBlownScore: 7800,
     riichiWinCount: 94,
     callWinCount: 90,
     damaWinCount: 24,
@@ -102,14 +104,16 @@ describe('luckSkill', () => {
       makeExtended({
         dealInRate: 0.095,
         dealInWhileRiichiRate: 0.3,
-        netPointEfficiency: 240,
-        riichiGoodShapeRate: 0.55,
-        firstRiichiRate: 0.6,
+        netPointEfficiency: 1050,
+        riichiGoodShape2Rate: 0.56,
+        firstRiichiRate: 0.85,
         avgStartingShanten: 3.52,
         uraDoraRate: 0.16,
         ippatsuRate: 0.1,
         riichiWinRate: 0.42,
         riichiNonInstantDealInRate: 0.16,
+        blownRate: 0.16,
+        avgBlownScore: 8500,
       }),
       baseline,
     );
@@ -128,13 +132,15 @@ describe('luckSkill', () => {
       makeExtended({
         dealInRate: 0.17,
         dealInWhileRiichiRate: 0.15,
-        netPointEfficiency: -120,
-        riichiGoodShapeRate: 0.36,
+        netPointEfficiency: 420,
+        riichiGoodShape2Rate: 0.36,
         avgDealInScore: 6300,
         avgStartingShanten: 3.22,
         uraDoraRate: 0.46,
         ippatsuRate: 0.34,
         riichiWinRate: 0.63,
+        blownRate: 0.03,
+        avgBlownScore: 7000,
       }),
       baseline,
     );
@@ -145,7 +151,7 @@ describe('luckSkill', () => {
     expect(snapshot.rankLuckDelta).toBeGreaterThan(0);
   });
 
-  it('supports pl3 (sanma) benchmarks and self baseline', () => {
+  it('supports pl3 (sanma) calibrated benchmarks and self baseline', () => {
     const pl3Base = buildRoomBaseline('pl3', [24]);
     const basic = makeBasic({
       gameType: 'pl3',
@@ -156,22 +162,67 @@ describe('luckSkill', () => {
     const ext = makeExtended({
       winRate: 0.32,
       dealInRate: 0.11,
-      avgStartingShanten: 2.6,
-      uraDoraRate: 0.4,
-      ippatsuRate: 0.3,
-      riichiWinRate: 0.6,
-      netPointEfficiency: 350,
+      avgDealInScore: 9000,
+      avgStartingShanten: 3.18,
+      uraDoraRate: 0.45,
+      ippatsuRate: 0.28,
+      riichiWinRate: 0.62,
+      riichiGoodShape2Rate: 0.56,
+      firstRiichiRate: 0.84,
+      netPointEfficiency: 1450,
+      blownRate: 0.1,
+      avgBlownScore: 10000,
     });
 
     const roomSnap = computeLuckSkillSnapshot('pl3', basic, ext, pl3Base);
     expect(roomSnap.skillScore).toBeGreaterThan(0);
     expect(roomSnap.luckScore).toBeGreaterThan(0);
+    expect(roomSnap.expectedAvgRank).toBeGreaterThan(1.8);
+    expect(roomSnap.expectedAvgRank).toBeLessThan(2.0);
 
     const selfBase = buildSelfBaseline('pl3', [24], basic, ext);
     const selfSnap = computeLuckSkillSnapshot('pl3', basic, ext, selfBase);
     expect(Math.abs(selfSnap.skillScore)).toBeLessThan(1);
     expect(Math.abs(selfSnap.luckScore)).toBeLessThan(1);
     expect(selfSnap.quadrant).toBe('neutral');
+  });
+
+  it('treats daily null rate fields as 0 when denominator > 0 in aggregateExtendedStatsForAnalysis', () => {
+    const dayWithEvents: PlayerExtendedStats = {
+      count: 20,
+      和牌率: 0.3,
+      放铳率: 0.1,
+      立直率: 0.25,
+      副露率: 0.2,
+      流局率: 0.1,
+      立直和了: 4,
+      里宝率: 0.5,
+      一发率: 0.25,
+      被炸率: 0.2,
+      平均被炸点数: 10000,
+      副露后放铳率: 0.25,
+    };
+    const dayWithNullZeros: PlayerExtendedStats = {
+      count: 20,
+      和牌率: 0.3,
+      放铳率: 0.1,
+      立直率: 0.25,
+      副露率: 0.2,
+      流局率: 0.1,
+      立直和了: 4,
+      里宝率: null,
+      一发率: null,
+      被炸率: null,
+      平均被炸点数: null,
+      副露后放铳率: null,
+    };
+
+    const agg = aggregateExtendedStatsForAnalysis([dayWithEvents, dayWithNullZeros]);
+    expect(agg.uraDoraRate).toBeCloseTo(0.25);
+    expect(agg.ippatsuRate).toBeCloseTo(0.125);
+    expect(agg.blownRate).toBeCloseTo(0.1);
+    expect(agg.blownLossIndex).toBeCloseTo(1000);
+    expect(agg.callDealInRate).toBeCloseTo(0.125);
   });
 
   it('applies neutral zone threshold symmetrically', () => {

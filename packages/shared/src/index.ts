@@ -79,11 +79,12 @@ export type {
 } from './api.js';
 
 export {
+  aggregateExtendedStatsForAnalysis,
   buildRoomBaseline,
   buildSelfBaseline,
   classifyConfidence,
   classifyQuadrant,
-  computeBlownLossPerRound,
+  computeBlownLossIndex,
   computeLuckSkillSnapshot,
   computeNonRiichiDealInRate,
   NEUTRAL_SCORE_THRESHOLD,
@@ -91,6 +92,7 @@ export {
 export type {
   AnalysisBaselineMode,
   AnalysisConfidence,
+  AnalysisExtendedStats,
   AnalysisQuadrant,
   ContributionFormat,
   LuckSkillBaseline,

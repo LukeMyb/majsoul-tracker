@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   aggregateMatches,
   aggregateExtendedStats,
+  aggregateExtendedStatsForAnalysis,
   aggregateOverview,
   buildPaifuUrl,
   buildRoomBaseline,
@@ -694,7 +695,7 @@ export function createApp(deps: ServerDependencies): Hono {
         modeIds: modes.value,
       });
       const allBasic = aggregateMatches(gt.value, allResolved.ascMatches);
-      const allExt = aggregateExtendedStats(allResolved.extendedStatsList);
+      const allExt = aggregateExtendedStatsForAnalysis(allResolved.extendedStatsList);
       baselineMatchCount = allBasic.matchCount;
       baselineRoundCount = allExt.roundCount;
       if (allExt.roundCount > 0) {
@@ -704,7 +705,7 @@ export function createApp(deps: ServerDependencies): Hono {
     }
 
     const summaryBasic = aggregateMatches(gt.value, resolved.ascMatches);
-    const summaryExt = aggregateExtendedStats(resolved.extendedStatsList);
+    const summaryExt = aggregateExtendedStatsForAnalysis(resolved.extendedStatsList);
     const summary = computeLuckSkillSnapshot(gt.value, summaryBasic, summaryExt, baseline);
 
     const bucketMap = new Map<
@@ -738,7 +739,7 @@ export function createApp(deps: ServerDependencies): Hono {
     const points: LuckSkillTrendPoint[] = sortedKeys.map((bucket) => {
       const entry = bucketMap.get(bucket)!;
       const basic = aggregateMatches(gt.value, entry.matches);
-      const ext = aggregateExtendedStats(entry.stats);
+      const ext = aggregateExtendedStatsForAnalysis(entry.stats);
       const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
       const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
       return {

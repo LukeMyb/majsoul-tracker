@@ -1,7 +1,9 @@
 import { GAME_TYPE_META, getModeDefinition } from './constants.js';
 import type { GameType, ModeId, RoomTier } from './constants.js';
+import { aggregateExtendedStats } from './aggregation.js';
 import type { BasicStatsSummary, ExtendedStatsSummary } from './aggregation.js';
 import type { TrendGranularity } from './api.js';
+import type { PlayerExtendedStats } from './schemas.js';
 
 export type AnalysisBaselineMode = 'room' | 'self';
 
@@ -46,7 +48,7 @@ export interface LuckSkillSnapshot {
   readonly actualAvgRank: number | null;
   readonly rankLuckDelta: number | null;
   readonly nonRiichiDealInRate: number | null;
-  readonly adjustedNetPointEfficiency: number | null;
+  readonly netPointEfficiency: number | null;
   readonly skillFactors: readonly MetricContribution[];
   readonly luckFactors: readonly MetricContribution[];
 }
@@ -76,6 +78,11 @@ export interface LuckSkillResponse {
   readonly points: readonly LuckSkillTrendPoint[];
 }
 
+export interface AnalysisExtendedStats extends ExtendedStatsSummary {
+  /** 日次 null を 0 として集約した 痛い親被り損失指数（被炸率 × 平均被炸点数） */
+  readonly blownLossIndex: number | null;
+}
+
 export const NEUTRAL_SCORE_THRESHOLD = 15;
 
 export interface LuckSkillBaseline {
@@ -85,9 +92,8 @@ export interface LuckSkillBaseline {
   readonly nonRiichiDealInRate: number;
   readonly callDealInRate: number;
   readonly avgDealInScore: number;
-  readonly riichiGoodShapeRate: number;
+  readonly riichiGoodShape2Rate: number;
   readonly firstRiichiRate: number;
-  readonly avgRiichiTurn: number;
   readonly drawTenpaiRate: number;
   readonly callWinRate: number;
   readonly netPointEfficiency: number;
@@ -97,31 +103,38 @@ export interface LuckSkillBaseline {
   readonly riichiNonInstantDealInRate: number;
   readonly chasedRiichiRate: number;
   readonly riichiWinRate: number;
-  readonly blownLossPerRound: number;
+  readonly blownLossIndex: number;
 }
 
+/**
+ * 牌譜屋（Amae-Koromo）の実定義・日次 null=0 集約と整合させた卓標準ベンチマーク。
+ * - netPointEfficiency: 打点效率 - 铳点损失（他家ツモられ・供託を含まないため平均順位2.00/2.50でも正値）
+ * - avgStartingShanten: 北抜き前の生配牌向聴数（三麻 ~3.26 / 四麻 ~3.37）
+ * - riichiGoodShape2Rate: 牌譜屋の「立直好型2」（純粋良形率）
+ * - firstRiichiRate: 全立直に占める先制立直の割合（三麻 ~80% / 四麻 ~77%）
+ * - blownLossIndex: 日次 null=0 集約した 被炸率 × 平均被炸点数
+ */
 const ROOM_BENCHMARKS: Readonly<Record<GameType, Readonly<Record<RoomTier, LuckSkillBaseline>>>> = {
   pl4: {
     gold: {
       avgRank: 2.5,
       winRate: 0.22,
       dealInRate: 0.14,
-      nonRiichiDealInRate: 0.111,
+      nonRiichiDealInRate: 0.11,
       callDealInRate: 0.145,
-      avgDealInScore: 5300,
-      riichiGoodShapeRate: 0.44,
-      firstRiichiRate: 0.5,
-      avgRiichiTurn: 9.5,
+      avgDealInScore: 5350,
+      riichiGoodShape2Rate: 0.44,
+      firstRiichiRate: 0.75,
       drawTenpaiRate: 0.44,
       callWinRate: 0.285,
-      netPointEfficiency: 0,
+      netPointEfficiency: 720,
       avgStartingShanten: 3.37,
-      uraDoraRate: 0.305,
+      uraDoraRate: 0.31,
       ippatsuRate: 0.2,
-      riichiNonInstantDealInRate: 0.118,
+      riichiNonInstantDealInRate: 0.115,
       chasedRiichiRate: 0.195,
       riichiWinRate: 0.515,
-      blownLossPerRound: 208,
+      blownLossIndex: 680,
     },
     jade: {
       avgRank: 2.5,
@@ -130,19 +143,18 @@ const ROOM_BENCHMARKS: Readonly<Record<GameType, Readonly<Record<RoomTier, LuckS
       nonRiichiDealInRate: 0.1,
       callDealInRate: 0.135,
       avgDealInScore: 5250,
-      riichiGoodShapeRate: 0.47,
-      firstRiichiRate: 0.52,
-      avgRiichiTurn: 9.3,
+      riichiGoodShape2Rate: 0.47,
+      firstRiichiRate: 0.77,
       drawTenpaiRate: 0.47,
       callWinRate: 0.295,
-      netPointEfficiency: 0,
+      netPointEfficiency: 760,
       avgStartingShanten: 3.37,
-      uraDoraRate: 0.305,
+      uraDoraRate: 0.31,
       ippatsuRate: 0.2,
-      riichiNonInstantDealInRate: 0.115,
+      riichiNonInstantDealInRate: 0.11,
       chasedRiichiRate: 0.195,
       riichiWinRate: 0.52,
-      blownLossPerRound: 202,
+      blownLossIndex: 650,
     },
     throne: {
       avgRank: 2.5,
@@ -150,91 +162,205 @@ const ROOM_BENCHMARKS: Readonly<Record<GameType, Readonly<Record<RoomTier, LuckS
       dealInRate: 0.123,
       nonRiichiDealInRate: 0.092,
       callDealInRate: 0.128,
-      avgDealInScore: 5200,
-      riichiGoodShapeRate: 0.49,
-      firstRiichiRate: 0.53,
-      avgRiichiTurn: 9.2,
+      avgDealInScore: 5150,
+      riichiGoodShape2Rate: 0.49,
+      firstRiichiRate: 0.78,
       drawTenpaiRate: 0.49,
       callWinRate: 0.302,
-      netPointEfficiency: 0,
+      netPointEfficiency: 780,
       avgStartingShanten: 3.37,
-      uraDoraRate: 0.305,
+      uraDoraRate: 0.31,
       ippatsuRate: 0.2,
-      riichiNonInstantDealInRate: 0.112,
+      riichiNonInstantDealInRate: 0.105,
       chasedRiichiRate: 0.195,
       riichiWinRate: 0.522,
-      blownLossPerRound: 195,
+      blownLossIndex: 620,
     },
   },
   pl3: {
     gold: {
       avgRank: 2.0,
-      winRate: 0.29,
-      dealInRate: 0.148,
-      nonRiichiDealInRate: 0.111,
-      callDealInRate: 0.155,
-      avgDealInScore: 7900,
-      riichiGoodShapeRate: 0.48,
-      firstRiichiRate: 0.54,
-      avgRiichiTurn: 8.2,
+      winRate: 0.288,
+      dealInRate: 0.155,
+      nonRiichiDealInRate: 0.118,
+      callDealInRate: 0.175,
+      avgDealInScore: 10200,
+      riichiGoodShape2Rate: 0.5,
+      firstRiichiRate: 0.78,
       drawTenpaiRate: 0.46,
-      callWinRate: 0.355,
-      netPointEfficiency: 0,
-      avgStartingShanten: 2.68,
-      uraDoraRate: 0.345,
-      ippatsuRate: 0.245,
-      riichiNonInstantDealInRate: 0.138,
-      chasedRiichiRate: 0.215,
-      riichiWinRate: 0.555,
-      blownLossPerRound: 468,
+      callWinRate: 0.35,
+      netPointEfficiency: 1050,
+      avgStartingShanten: 3.26,
+      uraDoraRate: 0.39,
+      ippatsuRate: 0.2,
+      riichiNonInstantDealInRate: 0.105,
+      chasedRiichiRate: 0.21,
+      riichiWinRate: 0.57,
+      blownLossIndex: 1550,
     },
     jade: {
       avgRank: 2.0,
-      winRate: 0.295,
-      dealInRate: 0.138,
-      nonRiichiDealInRate: 0.101,
-      callDealInRate: 0.145,
-      avgDealInScore: 7800,
-      riichiGoodShapeRate: 0.51,
-      firstRiichiRate: 0.56,
-      avgRiichiTurn: 8.0,
-      drawTenpaiRate: 0.49,
-      callWinRate: 0.365,
-      netPointEfficiency: 0,
-      avgStartingShanten: 2.68,
-      uraDoraRate: 0.345,
-      ippatsuRate: 0.245,
-      riichiNonInstantDealInRate: 0.134,
-      chasedRiichiRate: 0.215,
-      riichiWinRate: 0.56,
-      blownLossPerRound: 450,
+      winRate: 0.292,
+      dealInRate: 0.142,
+      nonRiichiDealInRate: 0.106,
+      callDealInRate: 0.16,
+      avgDealInScore: 9800,
+      riichiGoodShape2Rate: 0.52,
+      firstRiichiRate: 0.8,
+      drawTenpaiRate: 0.48,
+      callWinRate: 0.36,
+      netPointEfficiency: 1150,
+      avgStartingShanten: 3.26,
+      uraDoraRate: 0.39,
+      ippatsuRate: 0.2,
+      riichiNonInstantDealInRate: 0.098,
+      chasedRiichiRate: 0.21,
+      riichiWinRate: 0.58,
+      blownLossIndex: 1500,
     },
     throne: {
       avgRank: 2.0,
-      winRate: 0.298,
-      dealInRate: 0.13,
-      nonRiichiDealInRate: 0.092,
-      callDealInRate: 0.138,
-      avgDealInScore: 7700,
-      riichiGoodShapeRate: 0.53,
-      firstRiichiRate: 0.57,
-      avgRiichiTurn: 7.9,
-      drawTenpaiRate: 0.51,
-      callWinRate: 0.372,
-      netPointEfficiency: 0,
-      avgStartingShanten: 2.68,
-      uraDoraRate: 0.345,
-      ippatsuRate: 0.245,
-      riichiNonInstantDealInRate: 0.13,
-      chasedRiichiRate: 0.215,
-      riichiWinRate: 0.565,
-      blownLossPerRound: 432,
+      winRate: 0.295,
+      dealInRate: 0.132,
+      nonRiichiDealInRate: 0.098,
+      callDealInRate: 0.148,
+      avgDealInScore: 9500,
+      riichiGoodShape2Rate: 0.54,
+      firstRiichiRate: 0.81,
+      drawTenpaiRate: 0.5,
+      callWinRate: 0.368,
+      netPointEfficiency: 1200,
+      avgStartingShanten: 3.26,
+      uraDoraRate: 0.39,
+      ippatsuRate: 0.2,
+      riichiNonInstantDealInRate: 0.092,
+      chasedRiichiRate: 0.21,
+      riichiWinRate: 0.585,
+      blownLossIndex: 1450,
     },
   },
 };
 
 function isFiniteNum(v: number | null | undefined): v is number {
   return typeof v === 'number' && Number.isFinite(v);
+}
+
+interface Acc {
+  sum: number;
+  weight: number;
+}
+
+function accNew(): Acc {
+  return { sum: 0, weight: 0 };
+}
+
+function accAdd(acc: Acc, value: number | null | undefined, weight: number): void {
+  if (!isFiniteNum(value) || !Number.isFinite(weight) || weight <= 0) return;
+  acc.sum += value * weight;
+  acc.weight += weight;
+}
+
+function accFinalize(acc: Acc): number | null {
+  return acc.weight > 0 ? acc.sum / acc.weight : null;
+}
+
+/**
+ * 運・実力分析用の拡張スタッツ集約。
+ * 牌譜屋の日次APIは発生回数0の率項目を 0 ではなく null で返すため、
+ * 分母イベント回数が > 0 の日は null を 0 として加重平均し、日次集約による上振れバイアスを除去する。
+ */
+export function aggregateExtendedStatsForAnalysis(
+  statsList: readonly PlayerExtendedStats[],
+): AnalysisExtendedStats {
+  const base = aggregateExtendedStats(statsList);
+  if (base.roundCount === 0) {
+    return { ...base, blownLossIndex: null };
+  }
+
+  const winRate = accNew();
+  const dealInRate = accNew();
+  const blownRate = accNew();
+  const blownLossIndex = accNew();
+  const dealInWhileRiichiRate = accNew();
+  const riichiWinRate = accNew();
+  const riichiNonInstantDealInRate = accNew();
+  const firstRiichiRate = accNew();
+  const chasedRiichiRate = accNew();
+  const uraDoraRate = accNew();
+  const ippatsuRate = accNew();
+  const callWinRate = accNew();
+  const callDealInRate = accNew();
+  const drawTenpaiRate = accNew();
+
+  for (const s of statsList) {
+    const c = isFiniteNum(s.count) && s.count > 0 ? s.count : 0;
+    if (c === 0) continue;
+
+    const wRate = isFiniteNum(s['和牌率']) ? s['和牌率'] : 0;
+    const dRate = isFiniteNum(s['放铳率']) ? s['放铳率'] : 0;
+    const rRate = isFiniteNum(s['立直率']) ? s['立直率'] : 0;
+    const cRate = isFiniteNum(s['副露率']) ? s['副露率'] : 0;
+    const drRate = isFiniteNum(s['流局率']) ? s['流局率'] : 0;
+
+    const estDealIns = dRate * c;
+    const estRiichis = rRate * c;
+    const estCalls = cRate * c;
+    const estDraws = drRate * c;
+    const estRiichiWins = isFiniteNum(s['立直和了'])
+      ? s['立直和了']
+      : estRiichis * (isFiniteNum(s['立直后和牌率']) ? s['立直后和牌率'] : 0);
+
+    accAdd(winRate, wRate, c);
+    accAdd(dealInRate, dRate, c);
+
+    const br = isFiniteNum(s['被炸率']) ? s['被炸率'] : 0;
+    const bs = isFiniteNum(s['平均被炸点数']) ? s['平均被炸点数'] : 0;
+    accAdd(blownRate, br, c);
+    accAdd(blownLossIndex, br * bs, c);
+
+    if (estDealIns > 0) {
+      accAdd(dealInWhileRiichiRate, isFiniteNum(s['放铳时立直率']) ? s['放铳时立直率'] : 0, estDealIns);
+    }
+    if (estRiichis > 0) {
+      accAdd(riichiWinRate, isFiniteNum(s['立直后和牌率']) ? s['立直后和牌率'] : 0, estRiichis);
+      accAdd(
+        riichiNonInstantDealInRate,
+        isFiniteNum(s['立直后非瞬间放铳率']) ? s['立直后非瞬间放铳率'] : 0,
+        estRiichis,
+      );
+      accAdd(firstRiichiRate, isFiniteNum(s['先制率']) ? s['先制率'] : 0, estRiichis);
+      accAdd(chasedRiichiRate, isFiniteNum(s['被追率']) ? s['被追率'] : 0, estRiichis);
+    }
+    if (estRiichiWins > 0) {
+      accAdd(uraDoraRate, isFiniteNum(s['里宝率']) ? s['里宝率'] : 0, estRiichiWins);
+      accAdd(ippatsuRate, isFiniteNum(s['一发率']) ? s['一发率'] : 0, estRiichiWins);
+    }
+    if (estCalls > 0) {
+      accAdd(callWinRate, isFiniteNum(s['副露后和牌率']) ? s['副露后和牌率'] : 0, estCalls);
+      accAdd(callDealInRate, isFiniteNum(s['副露后放铳率']) ? s['副露后放铳率'] : 0, estCalls);
+    }
+    if (estDraws > 0) {
+      accAdd(drawTenpaiRate, isFiniteNum(s['流听率']) ? s['流听率'] : 0, estDraws);
+    }
+  }
+
+  return {
+    ...base,
+    winRate: accFinalize(winRate),
+    dealInRate: accFinalize(dealInRate),
+    blownRate: accFinalize(blownRate),
+    blownLossIndex: accFinalize(blownLossIndex),
+    dealInWhileRiichiRate: accFinalize(dealInWhileRiichiRate),
+    riichiWinRate: accFinalize(riichiWinRate),
+    riichiNonInstantDealInRate: accFinalize(riichiNonInstantDealInRate),
+    firstRiichiRate: accFinalize(firstRiichiRate),
+    chasedRiichiRate: accFinalize(chasedRiichiRate),
+    uraDoraRate: accFinalize(uraDoraRate),
+    ippatsuRate: accFinalize(ippatsuRate),
+    callWinRate: accFinalize(callWinRate),
+    callDealInRate: accFinalize(callDealInRate),
+    drawTenpaiRate: accFinalize(drawTenpaiRate),
+  };
 }
 
 export function computeNonRiichiDealInRate(ext: ExtendedStatsSummary): number | null {
@@ -244,7 +370,12 @@ export function computeNonRiichiDealInRate(ext: ExtendedStatsSummary): number | 
   return Math.max(0, ext.dealInRate * (1 - ext.dealInWhileRiichiRate));
 }
 
-export function computeBlownLossPerRound(ext: ExtendedStatsSummary): number | null {
+export function computeBlownLossIndex(
+  ext: ExtendedStatsSummary | AnalysisExtendedStats,
+): number | null {
+  if ('blownLossIndex' in ext && isFiniteNum(ext.blownLossIndex)) {
+    return ext.blownLossIndex;
+  }
   if (!isFiniteNum(ext.blownRate) || !isFiniteNum(ext.avgBlownScore)) {
     return null;
   }
@@ -276,9 +407,8 @@ export function buildRoomBaseline(
     nonRiichiDealInRate: avg('nonRiichiDealInRate'),
     callDealInRate: avg('callDealInRate'),
     avgDealInScore: avg('avgDealInScore'),
-    riichiGoodShapeRate: avg('riichiGoodShapeRate'),
+    riichiGoodShape2Rate: avg('riichiGoodShape2Rate'),
     firstRiichiRate: avg('firstRiichiRate'),
-    avgRiichiTurn: avg('avgRiichiTurn'),
     drawTenpaiRate: avg('drawTenpaiRate'),
     callWinRate: avg('callWinRate'),
     netPointEfficiency: avg('netPointEfficiency'),
@@ -288,7 +418,7 @@ export function buildRoomBaseline(
     riichiNonInstantDealInRate: avg('riichiNonInstantDealInRate'),
     chasedRiichiRate: avg('chasedRiichiRate'),
     riichiWinRate: avg('riichiWinRate'),
-    blownLossPerRound: avg('blownLossPerRound'),
+    blownLossIndex: avg('blownLossIndex'),
   };
 }
 
@@ -296,11 +426,11 @@ export function buildSelfBaseline(
   gameType: GameType,
   modeIds: readonly ModeId[],
   basic: BasicStatsSummary,
-  ext: ExtendedStatsSummary,
+  ext: ExtendedStatsSummary | AnalysisExtendedStats,
 ): LuckSkillBaseline {
   const fallback = buildRoomBaseline(gameType, modeIds);
   const nonRiichi = computeNonRiichiDealInRate(ext);
-  const blownLoss = computeBlownLossPerRound(ext);
+  const blownLoss = computeBlownLossIndex(ext);
 
   return {
     avgRank: isFiniteNum(basic.avgRank) ? basic.avgRank : fallback.avgRank,
@@ -309,13 +439,12 @@ export function buildSelfBaseline(
     nonRiichiDealInRate: isFiniteNum(nonRiichi) ? nonRiichi : fallback.nonRiichiDealInRate,
     callDealInRate: isFiniteNum(ext.callDealInRate) ? ext.callDealInRate : fallback.callDealInRate,
     avgDealInScore: isFiniteNum(ext.avgDealInScore) ? ext.avgDealInScore : fallback.avgDealInScore,
-    riichiGoodShapeRate: isFiniteNum(ext.riichiGoodShapeRate)
-      ? ext.riichiGoodShapeRate
-      : fallback.riichiGoodShapeRate,
+    riichiGoodShape2Rate: isFiniteNum(ext.riichiGoodShape2Rate)
+      ? ext.riichiGoodShape2Rate
+      : fallback.riichiGoodShape2Rate,
     firstRiichiRate: isFiniteNum(ext.firstRiichiRate)
       ? ext.firstRiichiRate
       : fallback.firstRiichiRate,
-    avgRiichiTurn: isFiniteNum(ext.avgRiichiTurn) ? ext.avgRiichiTurn : fallback.avgRiichiTurn,
     drawTenpaiRate: isFiniteNum(ext.drawTenpaiRate) ? ext.drawTenpaiRate : fallback.drawTenpaiRate,
     callWinRate: isFiniteNum(ext.callWinRate) ? ext.callWinRate : fallback.callWinRate,
     netPointEfficiency: isFiniteNum(ext.netPointEfficiency)
@@ -333,7 +462,7 @@ export function buildSelfBaseline(
       ? ext.chasedRiichiRate
       : fallback.chasedRiichiRate,
     riichiWinRate: isFiniteNum(ext.riichiWinRate) ? ext.riichiWinRate : fallback.riichiWinRate,
-    blownLossPerRound: isFiniteNum(blownLoss) ? blownLoss : fallback.blownLossPerRound,
+    blownLossIndex: isFiniteNum(blownLoss) ? blownLoss : fallback.blownLossIndex,
   };
 }
 
@@ -376,10 +505,8 @@ function evaluateAxis(factors: readonly RawFactor[]): {
   }
 
   const rawAxisAvg = weightedSum / weightSum;
-  // tanh で滑らかに [-100, 100] へ収める（±1.0 の効果量で概ね ±57 程度）
   const axisScore = Math.round(Math.tanh(rawAxisAvg * 0.65) * 1000) / 10;
 
-  // 各要因の寄与度を axisScore と同じスケールへ変換
   const scaleFactor =
     Math.abs(rawAxisAvg) > 1e-6 ? axisScore / rawAxisAvg : 65;
 
@@ -394,7 +521,7 @@ function evaluateAxis(factors: readonly RawFactor[]): {
       effectSize: Math.round(effectSize * 100) / 100,
       shrinkage: Math.round(shrinkage * 100) / 100,
       weight: f.weight,
-      contribution: Math.round((shrunkEffect * f.weight / weightSum) * scaleFactor * 10) / 10,
+      contribution: Math.round(((shrunkEffect * f.weight) / weightSum) * scaleFactor * 10) / 10,
       sampleSize: Math.round(f.sampleSize),
     }))
     .sort((a, b) => Math.abs(b.contribution) - Math.abs(a.contribution));
@@ -428,7 +555,7 @@ export function classifyConfidence(
 export function computeLuckSkillSnapshot(
   gameType: GameType,
   basic: BasicStatsSummary,
-  ext: ExtendedStatsSummary,
+  ext: ExtendedStatsSummary | AnalysisExtendedStats,
   baseline: LuckSkillBaseline,
 ): LuckSkillSnapshot {
   const isPl3 = gameType === 'pl3';
@@ -447,10 +574,10 @@ export function computeLuckSkillSnapshot(
   const estDraws = isFiniteNum(ext.drawRate) ? roundCount * ext.drawRate : 0;
 
   const nonRiichiDealInRate = computeNonRiichiDealInRate(ext);
-  const blownLossPerRound = computeBlownLossPerRound(ext);
+  const blownLossIndex = computeBlownLossIndex(ext);
 
-  // 順位運（調整打点効率から期待平均順位を算出）
-  const rankSlope = isPl3 ? 3600 : 1800;
+  // 順位運（調整打点効率と基準の差から期待平均順位を算出）
+  const rankSlope = isPl3 ? 3200 : 1800;
   let expectedAvgRank: number | null = null;
   let rankLuckDelta: number | null = null;
   if (isFiniteNum(ext.netPointEfficiency) && isFiniteNum(basic.avgRank)) {
@@ -461,24 +588,10 @@ export function computeLuckSkillSnapshot(
     rankLuckDelta = expectedAvgRank - basic.avgRank;
   }
 
-  // 裏ドラ・一発の上振れ分を差し引いた補正済み調整打点効率
-  let adjustedNetPointEfficiency: number | null = null;
-  if (isFiniteNum(ext.netPointEfficiency)) {
-    const riichiWinPerRound =
-      isFiniteNum(ext.riichiRate) && isFiniteNum(ext.riichiWinRate)
-        ? ext.riichiRate * ext.riichiWinRate
-        : 0;
-    const uraDelta = isFiniteNum(ext.uraDoraRate) ? ext.uraDoraRate - baseline.uraDoraRate : 0;
-    const ippatsuDelta = isFiniteNum(ext.ippatsuRate) ? ext.ippatsuRate - baseline.ippatsuRate : 0;
-    const hanBonus = isPl3 ? 2600 : 1800;
-    const luckPointBonus = riichiWinPerRound * (uraDelta + ippatsuDelta) * hanBonus;
-    adjustedNetPointEfficiency = ext.netPointEfficiency - luckPointBonus;
-  }
-
   const skillRaw: RawFactor[] = [];
   const luckRaw: RawFactor[] = [];
 
-  // ==================== 実力・内容スコア ====================
+  // ==================== 実力・内容スコア（運側からの逆減算なし） ====================
   if (isFiniteNum(nonRiichiDealInRate)) {
     skillRaw.push({
       id: 'nonRiichiDealInRate',
@@ -488,40 +601,40 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.nonRiichiDealInRate,
       format: 'percent',
       direction: -1,
-      unitScale: 0.022,
+      unitScale: 0.025,
       weight: 2.2,
       sampleSize: roundCount,
       priorN: 120,
     });
   }
 
-  if (isFiniteNum(adjustedNetPointEfficiency)) {
+  if (isFiniteNum(ext.netPointEfficiency)) {
     skillRaw.push({
-      id: 'adjustedNetPointEfficiency',
+      id: 'netPointEfficiency',
       axis: 'skill',
-      label: '運補正・調整打点効率',
-      actual: adjustedNetPointEfficiency,
+      label: '調整打点効率',
+      actual: ext.netPointEfficiency,
       baseline: baseline.netPointEfficiency,
       format: 'signedInteger',
       direction: 1,
-      unitScale: isPl3 ? 420 : 220,
-      weight: 2.0,
+      unitScale: isPl3 ? 450 : 250,
+      weight: 1.8,
       sampleSize: roundCount,
       priorN: 160,
     });
   }
 
-  if (isFiniteNum(ext.riichiGoodShapeRate) && estRiichis > 0) {
+  if (isFiniteNum(ext.riichiGoodShape2Rate) && estRiichis > 0) {
     skillRaw.push({
-      id: 'riichiGoodShapeRate',
+      id: 'riichiGoodShape2Rate',
       axis: 'skill',
-      label: '立直良形率',
-      actual: ext.riichiGoodShapeRate,
-      baseline: baseline.riichiGoodShapeRate,
+      label: '立直良形率（純良形）',
+      actual: ext.riichiGoodShape2Rate,
+      baseline: baseline.riichiGoodShape2Rate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.065,
-      weight: 1.5,
+      unitScale: 0.075,
+      weight: 1.4,
       sampleSize: estRiichis,
       priorN: 30,
     });
@@ -536,8 +649,8 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.firstRiichiRate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.065,
-      weight: 1.1,
+      unitScale: 0.075,
+      weight: 1.0,
       sampleSize: estRiichis,
       priorN: 30,
     });
@@ -552,7 +665,7 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.callDealInRate,
       format: 'percent',
       direction: -1,
-      unitScale: 0.035,
+      unitScale: 0.04,
       weight: 1.2,
       sampleSize: estCalls,
       priorN: 45,
@@ -568,7 +681,7 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.callWinRate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.055,
+      unitScale: 0.06,
       weight: 1.0,
       sampleSize: estCalls,
       priorN: 45,
@@ -584,7 +697,7 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.avgDealInScore,
       format: 'integer',
       direction: -1,
-      unitScale: isPl3 ? 1100 : 750,
+      unitScale: isPl3 ? 1300 : 800,
       weight: 1.0,
       sampleSize: estDealIns,
       priorN: 25,
@@ -600,14 +713,14 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.drawTenpaiRate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.08,
+      unitScale: 0.085,
       weight: 0.9,
       sampleSize: estDraws,
       priorN: 25,
     });
   }
 
-  // ==================== 運・展開スコア ====================
+  // ==================== 運・展開スコア（実力側との独立性を確保） ====================
   if (isFiniteNum(rankLuckDelta) && isFiniteNum(basic.avgRank) && isFiniteNum(expectedAvgRank)) {
     luckRaw.push({
       id: 'rankLuck',
@@ -617,10 +730,10 @@ export function computeLuckSkillSnapshot(
       baseline: expectedAvgRank,
       format: 'rank',
       direction: -1,
-      unitScale: isPl3 ? 0.14 : 0.18,
-      weight: 2.2,
+      unitScale: isPl3 ? 0.16 : 0.2,
+      weight: 1.4,
       sampleSize: matchCount,
-      priorN: 18,
+      priorN: 22,
     });
   }
 
@@ -633,10 +746,26 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.avgStartingShanten,
       format: 'decimal2',
       direction: -1,
-      unitScale: 0.085,
-      weight: 1.9,
+      unitScale: 0.1,
+      weight: 1.5,
       sampleSize: roundCount,
       priorN: 100,
+    });
+  }
+
+  if (isFiniteNum(blownLossIndex)) {
+    luckRaw.push({
+      id: 'blownLossIndex',
+      axis: 'luck',
+      label: '痛い親被り損失（親被り率×点数）',
+      actual: blownLossIndex,
+      baseline: baseline.blownLossIndex,
+      format: 'integer',
+      direction: -1,
+      unitScale: isPl3 ? 700 : 350,
+      weight: 1.5,
+      sampleSize: roundCount,
+      priorN: 120,
     });
   }
 
@@ -649,10 +778,10 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.uraDoraRate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.075,
+      unitScale: 0.08,
       weight: 1.5,
       sampleSize: estRiichiWins,
-      priorN: 20,
+      priorN: 22,
     });
   }
 
@@ -665,34 +794,24 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.ippatsuRate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.065,
+      unitScale: 0.07,
       weight: 1.2,
       sampleSize: estRiichiWins,
-      priorN: 20,
+      priorN: 22,
     });
   }
 
   if (isFiniteNum(ext.riichiWinRate) && estRiichis > 0) {
-    const goodShapeDelta = isFiniteNum(ext.riichiGoodShapeRate)
-      ? ext.riichiGoodShapeRate - baseline.riichiGoodShapeRate
-      : 0;
-    const turnDelta = isFiniteNum(ext.avgRiichiTurn)
-      ? ext.avgRiichiTurn - baseline.avgRiichiTurn
-      : 0;
-    const expectedRiichiWin = Math.max(
-      0.2,
-      Math.min(0.85, baseline.riichiWinRate + 0.3 * goodShapeDelta - 0.025 * turnDelta),
-    );
     luckRaw.push({
-      id: 'riichiWinLuck',
+      id: 'riichiWinRate',
       axis: 'luck',
-      label: '立直めくり合い運',
+      label: '立直和了率（めくり合い）',
       actual: ext.riichiWinRate,
-      baseline: expectedRiichiWin,
+      baseline: baseline.riichiWinRate,
       format: 'percent',
       direction: 1,
-      unitScale: 0.075,
-      weight: 1.5,
+      unitScale: 0.08,
+      weight: 1.4,
       sampleSize: estRiichis,
       priorN: 30,
     });
@@ -707,7 +826,7 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.riichiNonInstantDealInRate,
       format: 'percent',
       direction: -1,
-      unitScale: 0.04,
+      unitScale: 0.045,
       weight: 1.3,
       sampleSize: estRiichis,
       priorN: 35,
@@ -723,26 +842,10 @@ export function computeLuckSkillSnapshot(
       baseline: baseline.chasedRiichiRate,
       format: 'percent',
       direction: -1,
-      unitScale: 0.055,
+      unitScale: 0.06,
       weight: 0.9,
       sampleSize: estRiichis,
       priorN: 35,
-    });
-  }
-
-  if (isFiniteNum(blownLossPerRound)) {
-    luckRaw.push({
-      id: 'blownLossPerRound',
-      axis: 'luck',
-      label: '痛い親被り損失/局',
-      actual: blownLossPerRound,
-      baseline: baseline.blownLossPerRound,
-      format: 'integer',
-      direction: -1,
-      unitScale: isPl3 ? 220 : 120,
-      weight: 1.1,
-      sampleSize: roundCount,
-      priorN: 140,
     });
   }
 
@@ -760,7 +863,7 @@ export function computeLuckSkillSnapshot(
     actualAvgRank: basic.avgRank,
     rankLuckDelta,
     nonRiichiDealInRate,
-    adjustedNetPointEfficiency,
+    netPointEfficiency: ext.netPointEfficiency,
     skillFactors: skillResult.contributions,
     luckFactors: luckResult.contributions,
   };
