@@ -218,7 +218,7 @@ describe('server REST API', () => {
     expect(body.series[1]?.level).toBe(20402);
     expect(body.series[1]?.levelPt).toBe(1410);
     expect(body.series[1]?.levelMaxPt).toBe(3200);
-    expect(body.series[1]?.adjustedCumulativeGradingScore).toBe(1210);
+    expect(body.series[1]?.adjustedCumulativeGradingScore).toBe(-10);
   });
 
   it('CRUD /api/milestones works with gameType filtering including all', async () => {
@@ -351,5 +351,40 @@ describe('server REST API', () => {
 
     const badRes = await app.request('/api/luck-skill?gameType=pl3&baseline=invalid');
     expect(badRes.status).toBe(400);
+  });
+
+  it('GET /api/matches adjustedCumulativeGradingScore avoids stale daily_stats overwrite and phantom promotion jumps', async () => {
+    const app = makeApp();
+
+    // u1 (2026-11-01, level 20401, +180) and u2 (2026-11-10, level 20402, -190) are already in DB.
+    // Add another match on 2026-11-10 (+191) while daily_stats for 2026-11-10 still has matchCount=1.
+    repo.upsertMatches([
+      {
+        uuid: 'u2b',
+        gameType: 'pl3',
+        startTime: 1700105000,
+        endTime: 1700106000,
+        dateJst: '2026-11-10',
+        modeId: 24,
+        rank: 1,
+        score: 50000,
+        gradingScore: 191,
+        rawJson: JSON.stringify({
+          players: [{ accountId: 106886568, level: 20402 }],
+        }),
+      },
+    ]);
+
+    const res = await app.request('/api/matches?gameType=pl3&modes=24');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as MatchesResponse;
+    expect(body.series).toHaveLength(3);
+
+    // Total raw grading = +180 - 190 + 191 = +181.
+    // Even across level 20401 -> 20402 without hitting maxPt, no phantom jump occurs,
+    // and stale daily_stats does NOT erase the +191 from u2b.
+    const last = body.series[2]!;
+    expect(last.cumulativeGradingScore).toBe(181);
+    expect(last.adjustedCumulativeGradingScore).toBe(181);
   });
 });

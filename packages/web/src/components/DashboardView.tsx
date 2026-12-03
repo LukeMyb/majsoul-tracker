@@ -568,6 +568,18 @@ export function DashboardView({
 
   const basic = overview?.basic;
   const extended = overview?.extended;
+  const lastSeriesPoint =
+    matches && matches.series.length > 0 ? matches.series[matches.series.length - 1] : null;
+  const rawTotalGradingScore = basic?.totalGradingScore ?? null;
+  const displayedGradingScore =
+    adjustForRankReset && lastSeriesPoint
+      ? lastSeriesPoint.adjustedCumulativeGradingScore
+      : rawTotalGradingScore;
+  const hasRankResetDiff =
+    adjustForRankReset &&
+    rawTotalGradingScore !== null &&
+    displayedGradingScore !== null &&
+    Math.round(displayedGradingScore) !== Math.round(rawTotalGradingScore);
   const totalMatches = matches?.total ?? 0;
   const currentPage = Math.floor(pageOffset / pageLimit) + 1;
   const totalPages = Math.max(1, Math.ceil(totalMatches / pageLimit));
@@ -611,16 +623,22 @@ export function DashboardView({
             <div className="text-[11px] text-slate-400">段位pt累計</div>
             <div
               className={`mt-1 text-xl font-bold tabular-nums ${
-                (basic?.totalGradingScore ?? 0) > 0
+                (displayedGradingScore ?? 0) > 0
                   ? 'text-emerald-400'
-                  : (basic?.totalGradingScore ?? 0) < 0
+                  : (displayedGradingScore ?? 0) < 0
                     ? 'text-rose-400'
                     : 'text-slate-100'
               }`}
             >
-              {formatSignedInteger(basic?.totalGradingScore)}
+              {formatSignedInteger(displayedGradingScore)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500">pt</div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              {adjustForRankReset
+                ? hasRankResetDiff
+                  ? `pt（昇降段補正済 / 単純合算 ${formatSignedInteger(rawTotalGradingScore)}）`
+                  : 'pt（昇降段補正ON）'
+                : 'pt（単純合算）'}
+            </div>
           </div>
 
           <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">

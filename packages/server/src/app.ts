@@ -286,23 +286,20 @@ function buildMatchSeries(
   // 各対局の段位IDを事前抽出
   const levels = ascMatches.map((m) => extractPlayerLevel(m.rawJson, playerId));
 
-  // (dateJst, modeId) ごとの日別スタッツ段位情報と、その日の最終対局インデックスを構築
-  const dailyLevelByKey = new Map<string, PlayerLevel>();
+  // (dateJst, modeId) ごとの日別スタッツ段位情報・対局数を構築（先頭日の初期pt逆算のみに使用）
+  const dailyStatByKey = new Map<string, DailyStatsRecord>();
   for (const d of dailyStats) {
-    if (d.stats.level) {
-      dailyLevelByKey.set(`${d.dateJst}#${d.modeId}`, d.stats.level);
-    }
+    dailyStatByKey.set(`${d.dateJst}#${d.modeId}`, d);
   }
-  const lastIndexByKey = new Map<string, number>();
-  for (let i = 0; i < ascMatches.length; i += 1) {
-    const m = ascMatches[i]!;
-    lastIndexByKey.set(`${m.dateJst}#${m.modeId}`, i);
+  const matchCountByKey = new Map<string, number>();
+  for (const m of ascMatches) {
+    const key = `${m.dateJst}#${m.modeId}`;
+    matchCountByKey.set(key, (matchCountByKey.get(key) ?? 0) + 1);
   }
 
-  // 先頭対局の開始時点の段位内ptを日別スタッツから逆算（取得できない場合は段位初期pt）
+  // 先頭対局の開始時点の段位内ptを日別スタッツから逆算（件数一致時のみ採用、不一致なら段位初期pt）
   let inRankPt: number | null = null;
   let prevLevel: number | null = null;
-  let startAbsPt: number | null = null;
 
   if (ascMatches.length > 0) {
     const firstMatch = ascMatches[0]!;
@@ -310,14 +307,19 @@ function buildMatchSeries(
     const firstSpec = getLevelPtSpec(firstLevel);
     if (firstLevel !== null && firstSpec) {
       const firstKey = `${firstMatch.dateJst}#${firstMatch.modeId}`;
-      const firstDailyLevel = dailyLevelByKey.get(firstKey);
+      const firstDaily = dailyStatByKey.get(firstKey);
+      const firstDailyLevel: PlayerLevel | undefined = firstDaily?.stats.level;
       let initialPt = firstSpec.initPt;
 
-      if (firstDailyLevel && firstDailyLevel.id === firstLevel) {
-        const lastIdx = lastIndexByKey.get(firstKey) ?? 0;
+      if (
+        firstDaily &&
+        firstDailyLevel &&
+        firstDailyLevel.id === firstLevel &&
+        firstDaily.matchCount === matchCountByKey.get(firstKey)
+      ) {
         let sameLevelAll = true;
         let sumGrading = 0;
-        for (let j = 0; j <= lastIdx; j += 1) {
+        for (let j = 0; j < ascMatches.length; j += 1) {
           const mj = ascMatches[j]!;
           if (`${mj.dateJst}#${mj.modeId}` !== firstKey) continue;
           if (levels[j] !== firstLevel) {
@@ -333,11 +335,10 @@ function buildMatchSeries(
       }
 
       inRankPt = initialPt;
-      startAbsPt = firstSpec.originPt + initialPt;
     }
   }
 
-  let lastAdjustedCum = 0;
+  let adjustedCumulative = 0;
 
   for (let i = 0; i < ascMatches.length; i += 1) {
     const m = ascMatches[i]!;
@@ -355,37 +356,29 @@ function buildMatchSeries(
 
     let levelPt: number | null = null;
     let levelMaxPt: number | null = null;
-    let adjustedCumulativeGradingScore = cumulativeGradingScore;
 
     if (level !== null && spec) {
       const levelChanged = prevLevel !== null && level !== prevLevel;
       if (inRankPt === null || levelChanged) {
+        // 昇降段時は新段位の初期ptへリセットするが、累積pt自体は連続性を維持する
+        // （他卓の対局を含んで昇降段した場合に不自然なジャンプが起きるのを防ぐため）
         inRankPt = spec.initPt;
       }
-      if (startAbsPt === null) {
-        startAbsPt = spec.originPt + inRankPt;
-      }
 
-      inRankPt += m.gradingScore;
+      const nextInRankPt = inRankPt + m.gradingScore;
+      const clampedPt = Math.max(0, Math.min(spec.maxPt, nextInRankPt));
+      const effectiveDelta = clampedPt - inRankPt;
 
-      const key = `${m.dateJst}#${m.modeId}`;
-      if (lastIndexByKey.get(key) === i) {
-        const dailyLevel = dailyLevelByKey.get(key);
-        if (dailyLevel && dailyLevel.id === level) {
-          inRankPt = dailyLevel.score + dailyLevel.delta;
-        }
-      }
-
-      const clampedPt = Math.max(0, Math.min(spec.maxPt, Math.round(inRankPt)));
-      levelPt = clampedPt;
+      inRankPt = clampedPt;
+      adjustedCumulative += effectiveDelta;
+      levelPt = Math.round(clampedPt);
       levelMaxPt = spec.maxPt;
-      adjustedCumulativeGradingScore = Math.round(spec.originPt + clampedPt - startAbsPt);
-      lastAdjustedCum = adjustedCumulativeGradingScore;
       prevLevel = level;
-    } else if (startAbsPt !== null) {
-      lastAdjustedCum += m.gradingScore;
-      adjustedCumulativeGradingScore = Math.round(lastAdjustedCum);
+    } else {
+      adjustedCumulative += m.gradingScore;
     }
+
+    const adjustedCumulativeGradingScore = Math.round(adjustedCumulative);
 
     points.push({
       index: i + 1,
