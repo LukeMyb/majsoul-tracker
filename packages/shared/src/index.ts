@@ -13,3 +13,36 @@ export {
 export type { GameType, GameTypeMeta, ModeDefinition, ModeId, RoomTier, RoundLength } from './constants.js';
 
 export { daysAgoJst, jstDateToEndMs, jstDateToStartMs, todayJst, toJstDateString } from './date.js';
+
+export {
+  extractPlayerResult,
+  GameTypeSchema,
+  PlayerExtendedStatsSchema,
+  PlayerLevelSchema,
+  PlayerRecordPlayerSchema,
+  PlayerRecordSchema,
+  PlayerRecordsResponseSchema,
+  PlayerStatsSchema,
+} from './schemas.js';
+export type {
+  DailyStatsRecord,
+  MatchRecord,
+  Milestone,
+  MilestoneGameType,
+  PlayerExtendedStats,
+  PlayerLevel,
+  PlayerRecord,
+  PlayerRecordPlayer,
+  PlayerStats,
+  SyncLog,
+  SyncRunType,
+  SyncStatus,
+} from './schemas.js';
+
+export {
+  aggregateExtendedStats,
+  aggregateMatches,
+  aggregateOverview,
+  diffNullable,
+} from './aggregation.js';
+export type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
