@@ -1,7 +1,9 @@
 import type {
+  AnalysisBaselineMode,
   CompareResponse,
   ConfigResponse,
   GameType,
+  LuckSkillResponse,
   MatchesResponse,
   Milestone,
   MilestoneGameType,
@@ -105,6 +107,27 @@ export function fetchTrends(params: {
     granularity: params.granularity,
   });
   return requestJson<TrendsResponse>(`/api/trends${qs}`);
+}
+
+export function fetchLuckSkill(params: {
+  gameType: GameType;
+  from?: string;
+  to?: string;
+  recent?: number | null;
+  modeIds?: readonly ModeId[];
+  granularity: TrendGranularity;
+  baseline: AnalysisBaselineMode;
+}): Promise<LuckSkillResponse> {
+  const qs = buildSearchParams({
+    gameType: params.gameType,
+    from: params.recent ? undefined : params.from,
+    to: params.recent ? undefined : params.to,
+    recent: params.recent ?? undefined,
+    modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
+    granularity: params.granularity,
+    baseline: params.baseline,
+  });
+  return requestJson<LuckSkillResponse>(`/api/luck-skill${qs}`);
 }
 
 export function fetchMatches(params: {

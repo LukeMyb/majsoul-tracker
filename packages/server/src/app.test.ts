@@ -4,6 +4,7 @@ import type { AppConfig, SqliteDatabase } from '@majsoul-tracker/collector';
 import type {
   CompareResponse,
   ConfigResponse,
+  LuckSkillResponse,
   MatchesResponse,
   Milestone,
   MilestonesResponse,
@@ -320,5 +321,35 @@ describe('server REST API', () => {
     const cmpAllBefore = (await cmpAllBeforeRes.json()) as CompareResponse;
     expect(cmpAllBefore.periodA.overview.basic.matchCount).toBe(1);
     expect(cmpAllBefore.periodB.overview.basic.matchCount).toBe(1);
+  });
+
+  it('GET /api/luck-skill returns summary and trend points for room and self baselines', async () => {
+    const app = makeApp();
+
+    const roomRes = await app.request(
+      '/api/luck-skill?gameType=pl3&granularity=day&baseline=room',
+    );
+    expect(roomRes.status).toBe(200);
+    const roomBody = (await roomRes.json()) as LuckSkillResponse;
+    expect(roomBody.gameType).toBe('pl3');
+    expect(roomBody.effectiveBaselineMode).toBe('room');
+    expect(roomBody.summary.matchCount).toBe(2);
+    expect(roomBody.summary.roundCount).toBe(20);
+    expect(roomBody.points).toHaveLength(2);
+    expect(roomBody.points[0]?.bucket).toBe('2026-11-01');
+    expect(roomBody.points[1]?.bucket).toBe('2026-11-10');
+
+    const selfRes = await app.request(
+      '/api/luck-skill?gameType=pl3&granularity=day&baseline=self',
+    );
+    expect(selfRes.status).toBe(200);
+    const selfBody = (await selfRes.json()) as LuckSkillResponse;
+    expect(selfBody.effectiveBaselineMode).toBe('self');
+    expect(Math.abs(selfBody.summary.skillScore)).toBeLessThan(1);
+    expect(Math.abs(selfBody.summary.luckScore)).toBeLessThan(1);
+    expect(selfBody.summary.quadrant).toBe('neutral');
+
+    const badRes = await app.request('/api/luck-skill?gameType=pl3&baseline=invalid');
+    expect(badRes.status).toBe(400);
   });
 });

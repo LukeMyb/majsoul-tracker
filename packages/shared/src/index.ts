@@ -77,3 +77,25 @@ export type {
   TrendPoint,
   TrendsResponse,
 } from './api.js';
+
+export {
+  buildRoomBaseline,
+  buildSelfBaseline,
+  classifyConfidence,
+  classifyQuadrant,
+  computeBlownLossPerRound,
+  computeLuckSkillSnapshot,
+  computeNonRiichiDealInRate,
+  NEUTRAL_SCORE_THRESHOLD,
+} from './luckSkill.js';
+export type {
+  AnalysisBaselineMode,
+  AnalysisConfidence,
+  AnalysisQuadrant,
+  ContributionFormat,
+  LuckSkillBaseline,
+  LuckSkillResponse,
+  LuckSkillSnapshot,
+  LuckSkillTrendPoint,
+  MetricContribution,
+} from './luckSkill.js';

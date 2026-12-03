@@ -31,13 +31,14 @@ import { GlobalFilters } from './components/GlobalFilters.js';
 import type { RangeMode } from './components/GlobalFilters.js';
 import { Header } from './components/Header.js';
 import type { ActiveTab } from './components/Header.js';
+import { LuckSkillView } from './components/LuckSkillView.js';
 import { MilestoneDrawer } from './components/MilestoneDrawer.js';
 import { TrendsView } from './components/TrendsView.js';
 
 const PAGE_LIMIT = 50;
 
 const parseGameType = createEnumParser(['pl3', 'pl4'] as const);
-const parseActiveTab = createEnumParser(['dashboard', 'compare', 'trends'] as const);
+const parseActiveTab = createEnumParser(['dashboard', 'compare', 'trends', 'luckSkill'] as const);
 const parseRangeMode = createEnumParser(['date', 'count'] as const);
 
 type SelectedModesByGameType = Partial<Record<GameType, readonly ModeId[]>>;
@@ -324,6 +325,17 @@ export default function App() {
 
         {activeTab === 'trends' && (
           <TrendsView
+            gameType={gameType}
+            from={from}
+            to={to}
+            recent={activeRecent}
+            selectedModes={selectedModes}
+            milestones={milestones}
+          />
+        )}
+
+        {activeTab === 'luckSkill' && (
+          <LuckSkillView
             gameType={gameType}
             from={from}
             to={to}

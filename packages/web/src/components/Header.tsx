@@ -1,9 +1,9 @@
-import { BarChart3, Flag, GitCompareArrows, RefreshCw, TrendingUp } from 'lucide-react';
+import { BarChart3, Flag, GitCompareArrows, RefreshCw, Scale, TrendingUp } from 'lucide-react';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
 import type { GameType, SyncStatusResponse } from '@majsoul-tracker/shared';
 import { formatIsoToJst } from '../lib/format.js';
 
-export type ActiveTab = 'dashboard' | 'compare' | 'trends';
+export type ActiveTab = 'dashboard' | 'compare' | 'trends' | 'luckSkill';
 
 interface HeaderProps {
   readonly gameType: GameType;
@@ -113,6 +113,18 @@ export function Header({
           >
             <TrendingUp className="h-3.5 w-3.5" />
             時系列トレンド
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeTab('luckSkill')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+              activeTab === 'luckSkill'
+                ? 'bg-slate-800 text-slate-100 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Scale className="h-3.5 w-3.5" />
+            運・実力分析
           </button>
         </nav>
 

@@ -6,20 +6,27 @@ import {
   aggregateExtendedStats,
   aggregateOverview,
   buildPaifuUrl,
+  buildRoomBaseline,
+  buildSelfBaseline,
   computeBasicDiff,
   computeExtendedDiff,
+  computeLuckSkillSnapshot,
   extractPlayerLevel,
   getLevelPtSpec,
   getModeDefinition,
   isGameType,
   isValidModeId,
   MODE_IDS_BY_GAME_TYPE,
+  NEUTRAL_SCORE_THRESHOLD,
 } from '@majsoul-tracker/shared';
 import type {
+  AnalysisBaselineMode,
   CompareResponse,
   ConfigResponse,
   DailyStatsRecord,
   GameType,
+  LuckSkillResponse,
+  LuckSkillTrendPoint,
   MatchesResponse,
   MatchListItem,
   MatchRecord,
@@ -628,6 +635,135 @@ export function createApp(deps: ServerDependencies): Hono {
       to: resolved.resolvedTo,
       modeIds: modes.value,
       granularity,
+      points,
+    };
+    return c.json(response);
+  });
+
+  app.get('/api/luck-skill', (c) => {
+    const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
+    if (!gt.ok) return c.json({ error: gt.error }, 400);
+
+    const from = parseDateParam(c.req.query('from'), 'from');
+    if (!from.ok) return c.json({ error: from.error }, 400);
+    const to = parseDateParam(c.req.query('to'), 'to');
+    if (!to.ok) return c.json({ error: to.error }, 400);
+    const recent = parseIntRangeParam(c.req.query('recent'), 'recent', 1);
+    if (!recent.ok) return c.json({ error: recent.error }, 400);
+    const skip = parseIntRangeParam(c.req.query('skip'), 'skip', 0);
+    if (!skip.ok) return c.json({ error: skip.error }, 400);
+
+    const modes = parseModesParam(c.req.query('modes'), gt.value);
+    if (!modes.ok) return c.json({ error: modes.error }, 400);
+
+    const rawGranularity = c.req.query('granularity') ?? 'day';
+    if (rawGranularity !== 'day' && rawGranularity !== 'week' && rawGranularity !== 'month') {
+      return c.json(
+        { error: `不正な granularity です: "${rawGranularity}" (day | week | month)` },
+        400,
+      );
+    }
+    const granularity: TrendGranularity = rawGranularity;
+
+    const rawBaseline = c.req.query('baseline') ?? 'room';
+    if (rawBaseline !== 'room' && rawBaseline !== 'self') {
+      return c.json(
+        { error: `不正な baseline です: "${rawBaseline}" (room | self)` },
+        400,
+      );
+    }
+    const baselineMode: AnalysisBaselineMode = rawBaseline;
+
+    const resolved = resolvePeriodData(repo, {
+      gameType: gt.value,
+      from: from.value,
+      to: to.value,
+      recent: recent.value,
+      skip: skip.value,
+      modeIds: modes.value,
+    });
+
+    let baseline = buildRoomBaseline(gt.value, modes.value);
+    let effectiveBaselineMode: AnalysisBaselineMode = 'room';
+    let baselineMatchCount = 0;
+    let baselineRoundCount = 0;
+
+    if (baselineMode === 'self') {
+      const allResolved = resolvePeriodData(repo, {
+        gameType: gt.value,
+        modeIds: modes.value,
+      });
+      const allBasic = aggregateMatches(gt.value, allResolved.ascMatches);
+      const allExt = aggregateExtendedStats(allResolved.extendedStatsList);
+      baselineMatchCount = allBasic.matchCount;
+      baselineRoundCount = allExt.roundCount;
+      if (allExt.roundCount > 0) {
+        baseline = buildSelfBaseline(gt.value, modes.value, allBasic, allExt);
+        effectiveBaselineMode = 'self';
+      }
+    }
+
+    const summaryBasic = aggregateMatches(gt.value, resolved.ascMatches);
+    const summaryExt = aggregateExtendedStats(resolved.extendedStatsList);
+    const summary = computeLuckSkillSnapshot(gt.value, summaryBasic, summaryExt, baseline);
+
+    const bucketMap = new Map<
+      string,
+      { matches: MatchRecord[]; stats: PlayerExtendedStats[] }
+    >();
+
+    for (const m of resolved.ascMatches) {
+      const key = getBucketKey(m.dateJst, granularity);
+      let entry = bucketMap.get(key);
+      if (!entry) {
+        entry = { matches: [], stats: [] };
+        bucketMap.set(key, entry);
+      }
+      entry.matches.push(m);
+    }
+
+    for (let i = 0; i < resolved.dailyStats.length; i += 1) {
+      const d = resolved.dailyStats[i]!;
+      const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
+      const key = getBucketKey(d.dateJst, granularity);
+      let entry = bucketMap.get(key);
+      if (!entry) {
+        entry = { matches: [], stats: [] };
+        bucketMap.set(key, entry);
+      }
+      entry.stats.push(extStat);
+    }
+
+    const sortedKeys = [...bucketMap.keys()].sort((a, b) => a.localeCompare(b));
+    const points: LuckSkillTrendPoint[] = sortedKeys.map((bucket) => {
+      const entry = bucketMap.get(bucket)!;
+      const basic = aggregateMatches(gt.value, entry.matches);
+      const ext = aggregateExtendedStats(entry.stats);
+      const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
+      const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
+      return {
+        bucket,
+        matchCount: basic.matchCount,
+        roundCount: ext.roundCount,
+        skillScore: snap ? snap.skillScore : null,
+        luckScore: snap ? snap.luckScore : null,
+        avgRank: basic.avgRank,
+        netPointEfficiency: ext.netPointEfficiency,
+      };
+    });
+
+    const response: LuckSkillResponse = {
+      gameType: gt.value,
+      from: resolved.resolvedFrom,
+      to: resolved.resolvedTo,
+      modeIds: modes.value,
+      baselineMode,
+      effectiveBaselineMode,
+      baselineMatchCount,
+      baselineRoundCount,
+      granularity,
+      neutralThreshold: NEUTRAL_SCORE_THRESHOLD,
+      summary,
       points,
     };
     return c.json(response);
