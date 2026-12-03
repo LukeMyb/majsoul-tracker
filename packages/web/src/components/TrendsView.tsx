@@ -23,8 +23,9 @@ interface TrendsViewProps {
   readonly milestones: readonly Milestone[];
 }
 
-function toPct(v: number | null): number | null {
-  return v !== null ? Number((v * 100).toFixed(2)) : null;
+function toRatePct(v: number | null, roundCount: number): number | null {
+  if (v !== null) return Number((v * 100).toFixed(2));
+  return roundCount > 0 ? 0 : null;
 }
 
 function toRound(v: number | null): number | null {
@@ -183,6 +184,7 @@ export function TrendsView({
           yAxisIndex: 0,
           data: points.map((p) => (p.avgRank !== null ? Number(p.avgRank.toFixed(3)) : null)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2.5, color: '#10b981' },
           itemStyle: { color: '#10b981' },
           markLine: {
@@ -227,8 +229,9 @@ export function TrendsView({
         {
           name: '和了率',
           type: 'line',
-          data: points.map((p) => toPct(p.winRate)),
+          data: points.map((p) => toRatePct(p.winRate, p.roundCount)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#10b981' },
           itemStyle: { color: '#10b981' },
           markLine: {
@@ -239,24 +242,27 @@ export function TrendsView({
         {
           name: '放銃率',
           type: 'line',
-          data: points.map((p) => toPct(p.dealInRate)),
+          data: points.map((p) => toRatePct(p.dealInRate, p.roundCount)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#f43f5e' },
           itemStyle: { color: '#f43f5e' },
         },
         {
           name: '立直率',
           type: 'line',
-          data: points.map((p) => toPct(p.riichiRate)),
+          data: points.map((p) => toRatePct(p.riichiRate, p.roundCount)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#38bdf8' },
           itemStyle: { color: '#38bdf8' },
         },
         {
           name: '副露率',
           type: 'line',
-          data: points.map((p) => toPct(p.callRate)),
+          data: points.map((p) => toRatePct(p.callRate, p.roundCount)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#a78bfa' },
           itemStyle: { color: '#a78bfa' },
         },
@@ -285,6 +291,7 @@ export function TrendsView({
           type: 'line',
           data: points.map((p) => toRound(p.avgWinScore)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#10b981' },
           itemStyle: { color: '#10b981' },
           markLine: {
@@ -297,6 +304,7 @@ export function TrendsView({
           type: 'line',
           data: points.map((p) => toRound(p.avgDealInScore)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#f43f5e' },
           itemStyle: { color: '#f43f5e' },
         },
@@ -305,6 +313,7 @@ export function TrendsView({
           type: 'line',
           data: points.map((p) => toRound(p.netPointEfficiency)),
           smooth: false,
+          connectNulls: true,
           lineStyle: { width: 2, color: '#fbbf24' },
           itemStyle: { color: '#fbbf24' },
         },
