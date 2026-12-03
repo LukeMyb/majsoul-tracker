@@ -79,7 +79,7 @@ export interface LuckSkillResponse {
 }
 
 export interface AnalysisExtendedStats extends ExtendedStatsSummary {
-  /** 日次 null を 0 として集約した 痛い親被り損失指数（被炸率 × 平均被炸点数） */
+  /** 日次 null を 0 として集約した 痛い親かぶり損失指数（痛い親かぶり率 × 痛い親かぶり平均点数） */
   readonly blownLossIndex: number | null;
 }
 
@@ -107,12 +107,12 @@ export interface LuckSkillBaseline {
 }
 
 /**
- * 牌譜屋（Amae-Koromo）の実定義・日次 null=0 集約と整合させた卓標準ベンチマーク。
- * - netPointEfficiency: 打点效率 - 铳点损失（他家ツモられ・供託を含まないため平均順位2.00/2.50でも正値）
+ * 雀魂牌譜屋（Amae-Koromo）の実定義・日次 null=0 集約と整合させた卓標準ベンチマーク。
+ * - netPointEfficiency: 調整打点効率（他家ツモられ・供託を含まないため平均順位2.00/2.50でも正値）
  * - avgStartingShanten: 北抜き前の生配牌向聴数（三麻 ~3.26 / 四麻 ~3.37）
- * - riichiGoodShape2Rate: 牌譜屋の「立直好型2」（純粋良形率）
+ * - riichiGoodShape2Rate: 立直良形率（両面以上の良形待ち基準）
  * - firstRiichiRate: 全立直に占める先制立直の割合（三麻 ~80% / 四麻 ~77%）
- * - blownLossIndex: 日次 null=0 集約した 被炸率 × 平均被炸点数
+ * - blownLossIndex: 日次 null=0 集約した 痛い親かぶり率 × 痛い親かぶり平均点数
  */
 const ROOM_BENCHMARKS: Readonly<Record<GameType, Readonly<Record<RoomTier, LuckSkillBaseline>>>> = {
   pl4: {
@@ -628,7 +628,7 @@ export function computeLuckSkillSnapshot(
     skillRaw.push({
       id: 'riichiGoodShape2Rate',
       axis: 'skill',
-      label: '立直良形率（純良形）',
+      label: '立直良形率',
       actual: ext.riichiGoodShape2Rate,
       baseline: baseline.riichiGoodShape2Rate,
       format: 'percent',
@@ -757,7 +757,7 @@ export function computeLuckSkillSnapshot(
     luckRaw.push({
       id: 'blownLossIndex',
       axis: 'luck',
-      label: '痛い親被り損失（親被り率×点数）',
+      label: '痛い親かぶり損失（親かぶり率×点数）',
       actual: blownLossIndex,
       baseline: baseline.blownLossIndex,
       format: 'integer',
@@ -821,7 +821,7 @@ export function computeLuckSkillSnapshot(
     luckRaw.push({
       id: 'riichiNonInstantDealInRate',
       axis: 'luck',
-      label: '立直後掴み放銃率',
+      label: '立直放銃率（宣言牌除く）',
       actual: ext.riichiNonInstantDealInRate,
       baseline: baseline.riichiNonInstantDealInRate,
       format: 'percent',
@@ -837,7 +837,7 @@ export function computeLuckSkillSnapshot(
     luckRaw.push({
       id: 'chasedRiichiRate',
       axis: 'luck',
-      label: '被追っかけ率',
+      label: '追っかけられ率',
       actual: ext.chasedRiichiRate,
       baseline: baseline.chasedRiichiRate,
       format: 'percent',
