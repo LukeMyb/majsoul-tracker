@@ -231,7 +231,14 @@ export function DashboardView({
 
   const chartOption = useMemo<EChartsCoreOption>(() => {
     const series = matches?.series ?? [];
-    const xLabels = series.map((p) => `#${p.index} (${p.dateJst.slice(5)})`);
+    const spansMultipleYears =
+      series.length > 1 &&
+      series[0]!.dateJst.slice(0, 4) !== series[series.length - 1]!.dateJst.slice(0, 4);
+    const xLabels = series.map((p) =>
+      spansMultipleYears
+        ? `#${p.index} (${p.dateJst.slice(2).replaceAll('-', '/')})`
+        : `#${p.index} (${p.dateJst.slice(5)})`,
+    );
 
     // マイルストーン日付に該当する最初の対局インデックスを探す
     const milestoneLines = milestones
@@ -580,6 +587,14 @@ export function DashboardView({
     rawTotalGradingScore !== null &&
     displayedGradingScore !== null &&
     Math.round(displayedGradingScore) !== Math.round(rawTotalGradingScore);
+  const isModeFiltered =
+    overview !== null && overview.modeIds.length > 0 && overview.modeIds.length < meta.modeIds.length;
+  const resolvedPeriodText =
+    overview?.from && overview?.to
+      ? overview.from === overview.to
+        ? overview.from
+        : `${overview.from} 〜 ${overview.to}`
+      : null;
   const totalMatches = matches?.total ?? 0;
   const currentPage = Math.floor(pageOffset / pageLimit) + 1;
   const totalPages = Math.max(1, Math.ceil(totalMatches / pageLimit));
@@ -588,13 +603,20 @@ export function DashboardView({
     <div className="space-y-5">
       {/* 1. 基本戦績サマリー */}
       <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-200">
             基本戦績サマリー（{meta.label}）
           </h2>
-          <span className="text-xs text-slate-400 tabular-nums">
-            {basic?.matchCount ?? 0} 戦 / {extended?.roundCount ?? 0} 局
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums">
+            {resolvedPeriodText && (
+              <span className="rounded bg-slate-900/90 px-2 py-0.5 text-[11px] text-slate-300 ring-1 ring-slate-800">
+                {resolvedPeriodText}
+              </span>
+            )}
+            <span>
+              {basic?.matchCount ?? 0} 戦 / {extended?.roundCount ?? 0} 局
+            </span>
+          </div>
         </div>
 
         {/* KPI カード群 */}
@@ -842,6 +864,12 @@ export function DashboardView({
             </div>
           )}
         </div>
+
+        {chartMode === 'pt' && isModeFiltered && (matches?.series.length ?? 0) > 0 && (
+          <p className="mb-2 text-[11px] text-slate-400">
+            ※ 選択中の卓のみ集計しています。除外した卓での対局を挟んで昇降段した場合、段位表示が飛び石になることがあります。
+          </p>
+        )}
 
         {(matches?.series.length ?? 0) === 0 ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">
