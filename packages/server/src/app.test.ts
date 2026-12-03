@@ -1,0 +1,268 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AmaeApiClient, openDatabase, TrackerRepository } from '@majsoul-tracker/collector';
+import type { AppConfig, SqliteDatabase } from '@majsoul-tracker/collector';
+import type {
+  CompareResponse,
+  ConfigResponse,
+  MatchesResponse,
+  Milestone,
+  MilestonesResponse,
+  OverviewResponse,
+  SyncStatusResponse,
+  TrendsResponse,
+} from '@majsoul-tracker/shared';
+import { createApp } from './app.js';
+
+const mockConfig: AppConfig = {
+  workspaceRoot: '.',
+  amaeApiBaseUrl: 'https://example.com/api/v2',
+  playerId: 106886568,
+  enabledGameTypes: ['pl3', 'pl4'],
+  defaultGameType: 'pl3',
+  amaeApiKey: '',
+  requestIntervalMs: 1500,
+  dbPath: ':memory:',
+  serverPort: 8812,
+  webPort: 3812,
+};
+
+describe('server REST API', () => {
+  let db: SqliteDatabase;
+  let repo: TrackerRepository;
+
+  beforeEach(() => {
+    db = openDatabase(':memory:');
+    repo = new TrackerRepository(db);
+
+    repo.upsertMatches([
+      {
+        uuid: 'u1',
+        gameType: 'pl3',
+        startTime: 1700000100,
+        endTime: 1700000900,
+        dateJst: '2026-11-01',
+        modeId: 24,
+        rank: 1,
+        score: 52000,
+        gradingScore: 180,
+        rawJson: '{}',
+      },
+      {
+        uuid: 'u2',
+        gameType: 'pl3',
+        startTime: 1700100100,
+        endTime: 1700100900,
+        dateJst: '2026-11-10',
+        modeId: 24,
+        rank: 3,
+        score: -1000,
+        gradingScore: -190,
+        rawJson: '{}',
+      },
+      {
+        uuid: 'u3',
+        gameType: 'pl4',
+        startTime: 1700200100,
+        endTime: 1700200900,
+        dateJst: '2026-11-05',
+        modeId: 9,
+        rank: 2,
+        score: 31000,
+        gradingScore: 40,
+        rawJson: '{}',
+      },
+    ]);
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2026-11-01',
+      modeId: 24,
+      matchCount: 1,
+      roundCount: 10,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [1, 0, 0],
+        rank_avg_score: [52000, null, null],
+        avg_rank: 1,
+        negative_rate: 0,
+        id: 106886568,
+      }),
+      extendedStatsJson: JSON.stringify({
+        count: 10,
+        和牌率: 0.4,
+        放铳率: 0.1,
+        立直率: 0.3,
+        副露率: 0.2,
+        平均打点: 8000,
+      }),
+      updatedAt: '2026-11-01T12:00:00.000Z',
+    });
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2026-11-10',
+      modeId: 24,
+      matchCount: 1,
+      roundCount: 10,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [0, 0, 1],
+        rank_avg_score: [null, null, -1000],
+        avg_rank: 3,
+        negative_rate: 1,
+        id: 106886568,
+      }),
+      extendedStatsJson: JSON.stringify({
+        count: 10,
+        和牌率: 0.2,
+        放铳率: 0.2,
+        立直率: 0.3,
+        副露率: 0.1,
+        平均打点: 5000,
+      }),
+      updatedAt: '2026-11-10T12:00:00.000Z',
+    });
+  });
+
+  afterEach(() => {
+    db.close();
+  });
+
+  function makeApp() {
+    const client = new AmaeApiClient({
+      baseUrl: mockConfig.amaeApiBaseUrl,
+      playerId: mockConfig.playerId,
+      requestIntervalMs: 1500,
+    });
+    return createApp({ config: mockConfig, repo, client });
+  }
+
+  it('GET /api/config returns defaultGameType and date ranges', async () => {
+    const app = makeApp();
+    const res = await app.request('/api/config');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ConfigResponse;
+    expect(body.defaultGameType).toBe('pl3');
+    expect(body.dateRanges.pl3).toEqual({
+      minDate: '2026-11-01',
+      maxDate: '2026-11-10',
+      matchCount: 2,
+    });
+    expect(body.dateRanges.pl4.matchCount).toBe(1);
+  });
+
+  it('GET /api/overview aggregates basic and extended stats', async () => {
+    const app = makeApp();
+    const res = await app.request('/api/overview?gameType=pl3&from=2026-11-01&to=2026-11-30');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as OverviewResponse;
+    expect(body.basic.matchCount).toBe(2);
+    expect(body.basic.avgRank).toBeCloseTo(2.0);
+    expect(body.basic.bustRate).toBeCloseTo(0.5);
+    expect(body.extended.roundCount).toBe(20);
+    expect(body.extended.winRate).toBeCloseTo(0.3);
+    expect(body.extended.avgWinScore).toBeCloseTo(7000);
+  });
+
+  it('GET /api/compare computes B - A diff', async () => {
+    const app = makeApp();
+    const res = await app.request(
+      '/api/compare?gameType=pl3&fromA=2026-11-01&toA=2026-11-05&fromB=2026-11-06&toB=2026-11-15',
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as CompareResponse;
+    expect(body.periodA.overview.basic.avgRank).toBeCloseTo(1.0);
+    expect(body.periodB.overview.basic.avgRank).toBeCloseTo(3.0);
+    expect(body.diff.basic.avgRank).toBeCloseTo(2.0);
+    expect(body.diff.extended.winRate).toBeCloseTo(-0.2);
+  });
+
+  it('GET /api/trends groups by day and month', async () => {
+    const app = makeApp();
+    const dayRes = await app.request('/api/trends?gameType=pl3&granularity=day');
+    expect(dayRes.status).toBe(200);
+    const dayBody = (await dayRes.json()) as TrendsResponse;
+    expect(dayBody.points).toHaveLength(2);
+    expect(dayBody.points[0]?.bucket).toBe('2026-11-01');
+
+    const monthRes = await app.request('/api/trends?gameType=pl3&granularity=month');
+    expect(monthRes.status).toBe(200);
+    const monthBody = (await monthRes.json()) as TrendsResponse;
+    expect(monthBody.points).toHaveLength(1);
+    expect(monthBody.points[0]?.bucket).toBe('2026-11');
+  });
+
+  it('GET /api/matches returns paged items with paifuUrl and ascending series', async () => {
+    const app = makeApp();
+    const res = await app.request('/api/matches?gameType=pl3&limit=1&offset=0');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as MatchesResponse;
+    expect(body.total).toBe(2);
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]?.uuid).toBe('u2');
+    expect(body.items[0]?.paifuUrl).toBe('https://game.mahjongsoul.com/?paifu=u2');
+    expect(body.series).toHaveLength(2);
+    expect(body.series[0]?.uuid).toBe('u1');
+    expect(body.series[1]?.cumulativeGradingScore).toBe(-10);
+  });
+
+  it('CRUD /api/milestones works with gameType filtering including all', async () => {
+    const app = makeApp();
+
+    const createAll = await app.request('/api/milestones', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        gameType: 'all',
+        dateJst: '2026-11-05',
+        title: '押し引き基準変更',
+        memo: '無筋切り控えめ',
+      }),
+    });
+    expect(createAll.status).toBe(201);
+    const createdAll = (await createAll.json()) as Milestone;
+
+    const createPl4 = await app.request('/api/milestones', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        gameType: 'pl4',
+        dateJst: '2026-11-06',
+        title: '四麻副露率アップ',
+      }),
+    });
+    expect(createPl4.status).toBe(201);
+
+    const listPl3 = await app.request('/api/milestones?gameType=pl3');
+    const pl3Body = (await listPl3.json()) as MilestonesResponse;
+    expect(pl3Body.items).toHaveLength(1);
+    expect(pl3Body.items[0]?.id).toBe(createdAll.id);
+
+    const updateRes = await app.request(`/api/milestones/${createdAll.id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: '押し引き基準変更v2' }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as Milestone;
+    expect(updated.title).toBe('押し引き基準変更v2');
+
+    const delRes = await app.request(`/api/milestones/${createdAll.id}`, { method: 'DELETE' });
+    expect(delRes.status).toBe(200);
+  });
+
+  it('GET /api/sync/status returns sync state and logs', async () => {
+    const app = makeApp();
+    const res = await app.request('/api/sync/status');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SyncStatusResponse;
+    expect(body.isRunning).toBe(false);
+    expect(body.latestByGameType.pl3).toBeNull();
+  });
+
+  it('rejects invalid query parameters with 400', async () => {
+    const app = makeApp();
+    const res = await app.request('/api/overview?gameType=pl3&modes=9');
+    expect(res.status).toBe(400);
+  });
+});

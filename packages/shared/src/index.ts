@@ -46,3 +46,23 @@ export {
   diffNullable,
 } from './aggregation.js';
 export type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
+
+export { buildPaifuUrl, computeBasicDiff, computeExtendedDiff } from './api.js';
+export type {
+  BasicStatsDiff,
+  CompareResponse,
+  ConfigResponse,
+  ExtendedStatsDiff,
+  GameTypeDateRange,
+  MatchesResponse,
+  MatchListItem,
+  MatchSeriesPoint,
+  MilestonesResponse,
+  OverviewResponse,
+  SyncRunItemResult,
+  SyncRunResponse,
+  SyncStatusResponse,
+  TrendGranularity,
+  TrendPoint,
+  TrendsResponse,
+} from './api.js';
