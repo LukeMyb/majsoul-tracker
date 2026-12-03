@@ -265,7 +265,7 @@ export function TrendsView({
       },
       series: [
         {
-          name: '平均和了点',
+          name: '平均打点',
           type: 'line',
           data: points.map((p) => toRound(p.avgWinScore)),
           smooth: true,
@@ -285,7 +285,7 @@ export function TrendsView({
           itemStyle: { color: '#f43f5e' },
         },
         {
-          name: '純打点効率',
+          name: '調整打点効率',
           type: 'line',
           data: points.map((p) => toRound(p.netPointEfficiency)),
           smooth: true,
@@ -359,7 +359,7 @@ export function TrendsView({
 
           <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
             <h3 className="mb-2 text-xs font-semibold text-slate-300">
-              打点・効率トレンド（平均和了点・平均放銃点・純打点効率）
+              打点・効率トレンド（平均打点・平均放銃点・調整打点効率）
             </h3>
             <EChart option={scoresOption} height={280} />
           </section>
