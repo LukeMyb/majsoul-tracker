@@ -177,29 +177,85 @@ describe('aggregateExtendedStats', () => {
     expect(res.maxHan).toBe(8);
   });
 
-  it('ignores null/undefined metrics gracefully without poisoning averages', () => {
+  it('treats null/undefined rate metrics as 0 when denominator > 0 and keeps null when denominator = 0', () => {
     const dayWithNulls: PlayerExtendedStats = {
       count: 20,
-      和牌率: 0.1,
-      自摸率: null,
-      一发率: null,
-      副露后流局率: null,
+      和牌率: 0.1, // estWins = 2
+      自摸率: null, // 0 tsumo out of 2 wins -> 0
+      平均打点: null, // non-rate metric: skipped
+      一发率: null, // estRiichiWins = 0 -> skipped
+      副露后流局率: null, // estCalls = 0 -> skipped
       最大连庄: 1,
     };
     const dayWithValues: PlayerExtendedStats = {
       count: 20,
-      和牌率: 0.2,
-      自摸率: 0.5,
+      和牌率: 0.2, // estWins = 4
+      自摸率: 0.5, // 2 tsumos out of 4 wins
+      平均打点: 6000,
       一发率: null,
       最大连庄: 3,
     };
 
     const res = aggregateExtendedStats([dayWithNulls, dayWithValues]);
     expect(res.roundCount).toBe(40);
-    expect(res.tsumoRate).toBeCloseTo(0.5);
+    // (0 * 2 + 0.5 * 4) / (2 + 4) = 2 / 6
+    expect(res.tsumoRate).toBeCloseTo(1 / 3);
+    // Non-rate metric (平均打点) skips null days rather than treating as 0
+    expect(res.avgWinScore).toBeCloseTo(6000);
+    // Denominator is 0 across all days -> remains null
     expect(res.ippatsuRate).toBeNull();
     expect(res.callDrawRate).toBeNull();
     expect(res.maxRepeatDealer).toBe(3);
+  });
+
+  it('treats daily null as 0 for all zero-as-null rate metrics when denominator > 0', () => {
+    const dayWithEvents: PlayerExtendedStats = {
+      count: 20,
+      和牌率: 0.3,
+      放铳率: 0.1, // estDealIns = 2
+      立直率: 0.25, // estRiichis = 5
+      副露率: 0.2, // estCalls = 4
+      流局率: 0.1, // estDraws = 2
+      立直和了: 4,
+      一发率: 0.25,
+      里宝率: 0.5,
+      被炸率: 0.2,
+      先制率: 0.8,
+      被追率: 0.4,
+      放铳时立直率: 0.5,
+      副露后放铳率: 0.25,
+      副露后和牌率: 0.5,
+      流听率: 0.5,
+    };
+    const dayWithNullZeros: PlayerExtendedStats = {
+      count: 20,
+      和牌率: 0.3,
+      放铳率: 0.1, // estDealIns = 2
+      立直率: 0.25, // estRiichis = 5
+      副露率: 0.2, // estCalls = 4
+      流局率: 0.1, // estDraws = 2
+      立直和了: 4,
+      一发率: null,
+      里宝率: null,
+      被炸率: null,
+      先制率: null,
+      被追率: null,
+      放铳时立直率: null,
+      副露后放铳率: null,
+      副露后和牌率: null,
+      流听率: null,
+    };
+
+    const res = aggregateExtendedStats([dayWithEvents, dayWithNullZeros]);
+    expect(res.ippatsuRate).toBeCloseTo(0.125);
+    expect(res.uraDoraRate).toBeCloseTo(0.25);
+    expect(res.blownRate).toBeCloseTo(0.1);
+    expect(res.firstRiichiRate).toBeCloseTo(0.4);
+    expect(res.chasedRiichiRate).toBeCloseTo(0.2);
+    expect(res.dealInWhileRiichiRate).toBeCloseTo(0.25);
+    expect(res.callDealInRate).toBeCloseTo(0.125);
+    expect(res.callWinRate).toBeCloseTo(0.25);
+    expect(res.drawTenpaiRate).toBeCloseTo(0.25);
   });
 });
 

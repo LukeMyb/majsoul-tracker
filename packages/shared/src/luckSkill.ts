@@ -266,8 +266,8 @@ function accFinalize(acc: Acc): number | null {
 
 /**
  * 運・実力分析用の拡張スタッツ集約。
- * 牌譜屋の日次APIは発生回数0の率項目を 0 ではなく null で返すため、
- * 分母イベント回数が > 0 の日は null を 0 として加重平均し、日次集約による上振れバイアスを除去する。
+ * 率系指標の日次 null=0 集約は共通の aggregateExtendedStats に統一されており、
+ * ここでは運・実力分析専用の blownLossIndex（痛い親かぶり率 × 痛い親かぶり平均点数）を追加算出する。
  */
 export function aggregateExtendedStatsForAnalysis(
   statsList: readonly PlayerExtendedStats[],
@@ -277,89 +277,20 @@ export function aggregateExtendedStatsForAnalysis(
     return { ...base, blownLossIndex: null };
   }
 
-  const winRate = accNew();
-  const dealInRate = accNew();
-  const blownRate = accNew();
   const blownLossIndex = accNew();
-  const dealInWhileRiichiRate = accNew();
-  const riichiWinRate = accNew();
-  const riichiNonInstantDealInRate = accNew();
-  const firstRiichiRate = accNew();
-  const chasedRiichiRate = accNew();
-  const uraDoraRate = accNew();
-  const ippatsuRate = accNew();
-  const callWinRate = accNew();
-  const callDealInRate = accNew();
-  const drawTenpaiRate = accNew();
 
   for (const s of statsList) {
     const c = isFiniteNum(s.count) && s.count > 0 ? s.count : 0;
     if (c === 0) continue;
 
-    const wRate = isFiniteNum(s['和牌率']) ? s['和牌率'] : 0;
-    const dRate = isFiniteNum(s['放铳率']) ? s['放铳率'] : 0;
-    const rRate = isFiniteNum(s['立直率']) ? s['立直率'] : 0;
-    const cRate = isFiniteNum(s['副露率']) ? s['副露率'] : 0;
-    const drRate = isFiniteNum(s['流局率']) ? s['流局率'] : 0;
-
-    const estDealIns = dRate * c;
-    const estRiichis = rRate * c;
-    const estCalls = cRate * c;
-    const estDraws = drRate * c;
-    const estRiichiWins = isFiniteNum(s['立直和了'])
-      ? s['立直和了']
-      : estRiichis * (isFiniteNum(s['立直后和牌率']) ? s['立直后和牌率'] : 0);
-
-    accAdd(winRate, wRate, c);
-    accAdd(dealInRate, dRate, c);
-
     const br = isFiniteNum(s['被炸率']) ? s['被炸率'] : 0;
     const bs = isFiniteNum(s['平均被炸点数']) ? s['平均被炸点数'] : 0;
-    accAdd(blownRate, br, c);
     accAdd(blownLossIndex, br * bs, c);
-
-    if (estDealIns > 0) {
-      accAdd(dealInWhileRiichiRate, isFiniteNum(s['放铳时立直率']) ? s['放铳时立直率'] : 0, estDealIns);
-    }
-    if (estRiichis > 0) {
-      accAdd(riichiWinRate, isFiniteNum(s['立直后和牌率']) ? s['立直后和牌率'] : 0, estRiichis);
-      accAdd(
-        riichiNonInstantDealInRate,
-        isFiniteNum(s['立直后非瞬间放铳率']) ? s['立直后非瞬间放铳率'] : 0,
-        estRiichis,
-      );
-      accAdd(firstRiichiRate, isFiniteNum(s['先制率']) ? s['先制率'] : 0, estRiichis);
-      accAdd(chasedRiichiRate, isFiniteNum(s['被追率']) ? s['被追率'] : 0, estRiichis);
-    }
-    if (estRiichiWins > 0) {
-      accAdd(uraDoraRate, isFiniteNum(s['里宝率']) ? s['里宝率'] : 0, estRiichiWins);
-      accAdd(ippatsuRate, isFiniteNum(s['一发率']) ? s['一发率'] : 0, estRiichiWins);
-    }
-    if (estCalls > 0) {
-      accAdd(callWinRate, isFiniteNum(s['副露后和牌率']) ? s['副露后和牌率'] : 0, estCalls);
-      accAdd(callDealInRate, isFiniteNum(s['副露后放铳率']) ? s['副露后放铳率'] : 0, estCalls);
-    }
-    if (estDraws > 0) {
-      accAdd(drawTenpaiRate, isFiniteNum(s['流听率']) ? s['流听率'] : 0, estDraws);
-    }
   }
 
   return {
     ...base,
-    winRate: accFinalize(winRate),
-    dealInRate: accFinalize(dealInRate),
-    blownRate: accFinalize(blownRate),
     blownLossIndex: accFinalize(blownLossIndex),
-    dealInWhileRiichiRate: accFinalize(dealInWhileRiichiRate),
-    riichiWinRate: accFinalize(riichiWinRate),
-    riichiNonInstantDealInRate: accFinalize(riichiNonInstantDealInRate),
-    firstRiichiRate: accFinalize(firstRiichiRate),
-    chasedRiichiRate: accFinalize(chasedRiichiRate),
-    uraDoraRate: accFinalize(uraDoraRate),
-    ippatsuRate: accFinalize(ippatsuRate),
-    callWinRate: accFinalize(callWinRate),
-    callDealInRate: accFinalize(callDealInRate),
-    drawTenpaiRate: accFinalize(drawTenpaiRate),
   };
 }
 
@@ -628,7 +559,7 @@ export function computeLuckSkillSnapshot(
     skillRaw.push({
       id: 'riichiGoodShape2Rate',
       axis: 'skill',
-      label: '立直良形率',
+      label: '立直良形率（純良形）',
       actual: ext.riichiGoodShape2Rate,
       baseline: baseline.riichiGoodShape2Rate,
       format: 'percent',

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { aggregateExtendedStats } from './aggregation.js';
 import type { BasicStatsSummary, ExtendedStatsSummary } from './aggregation.js';
 import type { PlayerExtendedStats } from './schemas.js';
 import {
@@ -218,11 +219,16 @@ describe('luckSkill', () => {
     };
 
     const agg = aggregateExtendedStatsForAnalysis([dayWithEvents, dayWithNullZeros]);
+    const base = aggregateExtendedStats([dayWithEvents, dayWithNullZeros]);
     expect(agg.uraDoraRate).toBeCloseTo(0.25);
     expect(agg.ippatsuRate).toBeCloseTo(0.125);
     expect(agg.blownRate).toBeCloseTo(0.1);
     expect(agg.blownLossIndex).toBeCloseTo(1000);
     expect(agg.callDealInRate).toBeCloseTo(0.125);
+    expect(agg.uraDoraRate).toBe(base.uraDoraRate);
+    expect(agg.ippatsuRate).toBe(base.ippatsuRate);
+    expect(agg.blownRate).toBe(base.blownRate);
+    expect(agg.callDealInRate).toBe(base.callDealInRate);
   });
 
   it('applies neutral zone threshold symmetrically', () => {

@@ -177,6 +177,25 @@ function addWeighted(acc: WeightedAccumulator, value: number | null | undefined,
   acc.weightSum += weight;
 }
 
+/**
+ * 率系指標用の加重平均加算。
+ * 牌譜屋（Amae-Koromo）の日次APIは発生回数0の率項目を 0 ではなく null で返すため、
+ * 分母イベント回数（weight）が > 0 の日は null/undefined を 0 として加重平均し、
+ * 日次集約による上振れバイアスを除去する。
+ */
+function addWeightedRate(
+  acc: WeightedAccumulator,
+  value: number | null | undefined,
+  weight: number,
+): void {
+  if (!Number.isFinite(weight) || weight <= 0) {
+    return;
+  }
+  const normalized = isFiniteNumber(value) ? value : 0;
+  acc.weightedSum += normalized * weight;
+  acc.weightSum += weight;
+}
+
 function finalizeWeighted(acc: WeightedAccumulator): number | null {
   if (acc.weightSum <= 0) {
     return null;
@@ -283,12 +302,12 @@ export function aggregateExtendedStats(
       : 0;
 
     // 総局数分母
-    addWeighted(winRate, s['和牌率'], c);
-    addWeighted(dealInRate, s['放铳率'], c);
-    addWeighted(callRate, s['副露率'], c);
-    addWeighted(riichiRate, s['立直率'], c);
-    addWeighted(drawRate, s['流局率'], c);
-    addWeighted(blownRate, s['被炸率'], c);
+    addWeightedRate(winRate, s['和牌率'], c);
+    addWeightedRate(dealInRate, s['放铳率'], c);
+    addWeightedRate(callRate, s['副露率'], c);
+    addWeightedRate(riichiRate, s['立直率'], c);
+    addWeightedRate(drawRate, s['流局率'], c);
+    addWeightedRate(blownRate, s['被炸率'], c);
     addWeighted(avgPointEfficiency, s['打点效率'], c);
     addWeighted(dealInPointLoss, s['铳点损失'], c);
     addWeighted(netPointEfficiency, s['净打点效率'], c);
@@ -298,43 +317,43 @@ export function aggregateExtendedStats(
 
     // 和了回数分母
     addWeighted(avgWinScore, s['平均打点'], estWins);
-    addWeighted(tsumoRate, s['自摸率'], estWins);
-    addWeighted(damaRate, s['默听率'], estWins);
+    addWeightedRate(tsumoRate, s['自摸率'], estWins);
+    addWeightedRate(damaRate, s['默听率'], estWins);
     addWeighted(avgWinTurn, s['和了巡数'], estWins);
 
     // 放銃回数分母
     addWeighted(avgDealInScore, s['平均铳点'], estDealIns);
-    addWeighted(dealInWhileRiichiRate, s['放铳时立直率'], estDealIns);
-    addWeighted(dealInWhileCallRate, s['放铳时副露率'], estDealIns);
+    addWeightedRate(dealInWhileRiichiRate, s['放铳时立直率'], estDealIns);
+    addWeightedRate(dealInWhileCallRate, s['放铳时副露率'], estDealIns);
 
     // 立直回数分母
-    addWeighted(riichiWinRate, s['立直后和牌率'], estRiichis);
-    addWeighted(riichiDealInRate, s['立直后放铳率'], estRiichis);
-    addWeighted(riichiNonInstantDealInRate, s['立直后非瞬间放铳率'], estRiichis);
-    addWeighted(riichiDrawRate, s['立直后流局率'], estRiichis);
+    addWeightedRate(riichiWinRate, s['立直后和牌率'], estRiichis);
+    addWeightedRate(riichiDealInRate, s['立直后放铳率'], estRiichis);
+    addWeightedRate(riichiNonInstantDealInRate, s['立直后非瞬间放铳率'], estRiichis);
+    addWeightedRate(riichiDrawRate, s['立直后流局率'], estRiichis);
     addWeighted(avgRiichiTurn, s['立直巡目'], estRiichis);
     addWeighted(riichiNetScore, s['立直收支'], estRiichis);
-    addWeighted(firstRiichiRate, s['先制率'], estRiichis);
-    addWeighted(chaseRiichiRate, s['追立率'], estRiichis);
-    addWeighted(chasedRiichiRate, s['被追率'], estRiichis);
-    addWeighted(furitenRiichiRate, s['振听立直率'], estRiichis);
-    addWeighted(riichiGoodShapeRate, s['立直好型'], estRiichis);
-    addWeighted(riichiMultiWaitRate, s['立直多面'], estRiichis);
-    addWeighted(riichiGoodShape2Rate, s['立直好型2'], estRiichis);
+    addWeightedRate(firstRiichiRate, s['先制率'], estRiichis);
+    addWeightedRate(chaseRiichiRate, s['追立率'], estRiichis);
+    addWeightedRate(chasedRiichiRate, s['被追率'], estRiichis);
+    addWeightedRate(furitenRiichiRate, s['振听立直率'], estRiichis);
+    addWeightedRate(riichiGoodShapeRate, s['立直好型'], estRiichis);
+    addWeightedRate(riichiMultiWaitRate, s['立直多面'], estRiichis);
+    addWeightedRate(riichiGoodShape2Rate, s['立直好型2'], estRiichis);
 
     // 立直和了・立直放銃分母
-    addWeighted(ippatsuRate, s['一发率'], estRiichiWins);
-    addWeighted(uraDoraRate, s['里宝率'], estRiichiWins);
+    addWeightedRate(ippatsuRate, s['一发率'], estRiichiWins);
+    addWeightedRate(uraDoraRate, s['里宝率'], estRiichiWins);
     addWeighted(riichiAvgIncome, s['立直收入'], estRiichiWins);
     addWeighted(riichiAvgExpense, s['立直支出'], estRiichiDealIns);
 
     // 副露回数分母
-    addWeighted(callWinRate, s['副露后和牌率'], estCalls);
-    addWeighted(callDealInRate, s['副露后放铳率'], estCalls);
-    addWeighted(callDrawRate, s['副露后流局率'], estCalls);
+    addWeightedRate(callWinRate, s['副露后和牌率'], estCalls);
+    addWeightedRate(callDealInRate, s['副露后放铳率'], estCalls);
+    addWeightedRate(callDrawRate, s['副露后流局率'], estCalls);
 
     // 流局回数分母
-    addWeighted(drawTenpaiRate, s['流听率'], estDraws);
+    addWeightedRate(drawTenpaiRate, s['流听率'], estDraws);
 
     // 被炸回数分母
     addWeighted(avgBlownScore, s['平均被炸点数'], estBlowns);

@@ -80,7 +80,7 @@ export const EXTENDED_STAT_CATEGORIES: readonly StatCategory[] = [
       { key: 'chasedRiichiRate', label: '追っかけられ率', format: 'percent', better: 'lower' },
       { key: 'ippatsuRate', label: '一発率', format: 'percent', better: 'higher' },
       { key: 'uraDoraRate', label: '裏ドラ率', format: 'percent', better: 'higher' },
-      { key: 'riichiGoodShapeRate', label: '立直良形率', format: 'percent', better: 'higher' },
+      { key: 'riichiGoodShape2Rate', label: '立直良形率（純良形）', format: 'percent', better: 'higher' },
       { key: 'riichiMultiWaitRate', label: '立直多面張率', format: 'percent', better: 'higher' },
       { key: 'furitenRiichiRate', label: 'フリテン立直率', format: 'percent', better: 'neutral' },
     ],
