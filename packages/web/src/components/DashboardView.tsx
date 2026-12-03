@@ -50,6 +50,49 @@ interface RankMilestoneEvent {
   readonly rankProgressPt: number | null;
 }
 
+interface DateGapMilestoneEvent {
+  readonly idx: number;
+  readonly fromDateJst: string;
+  readonly toDateJst: string;
+  readonly gapDays: number;
+  readonly gapLabel: string;
+}
+
+const DATE_GAP_THRESHOLD_DAYS = 30;
+
+function formatDateGapLabel(gapDays: number): string {
+  if (gapDays >= 365) {
+    const years = Math.floor(gapDays / 365);
+    const months = Math.floor((gapDays % 365) / 30);
+    return months > 0 ? `+${years}年${months}ヶ月` : `+${years}年`;
+  }
+  const months = Math.max(1, Math.round(gapDays / 30));
+  return `+${months}ヶ月`;
+}
+
+/**
+ * 期間ブランク日数（30日〜365日+）を対数スケールで 0〜1 に正規化し、
+ * ブランクが長いほど濃く・太く・鮮やかなバイオレット寄りの線スタイルを返す。
+ */
+function getDateGapLineStyle(gapDays: number): {
+  readonly color: string;
+  readonly width: number;
+} {
+  const ratio = Math.max(
+    0,
+    Math.min(1, Math.log(Math.max(gapDays, DATE_GAP_THRESHOLD_DAYS) / DATE_GAP_THRESHOLD_DAYS) / Math.log(365 / DATE_GAP_THRESHOLD_DAYS)),
+  );
+  const r = Math.round(129 + (167 - 129) * ratio);
+  const g = Math.round(140 + (139 - 140) * ratio);
+  const b = Math.round(248 + (250 - 248) * ratio);
+  const alpha = Number((0.32 + 0.63 * ratio).toFixed(2));
+  const width = Number((1.0 + 1.4 * ratio).toFixed(1));
+  return {
+    color: `rgba(${r}, ${g}, ${b}, ${alpha})`,
+    width,
+  };
+}
+
 const DEFAULT_PT_LINE_COLOR = '#38bdf8';
 
 const LEVEL_TIER_META: Readonly<Record<number, { readonly label: string; readonly color: string }>> = {
@@ -187,6 +230,11 @@ export function DashboardView({
     true,
     parseBoolean,
   );
+  const [showDateMilestones, setShowDateMilestones] = usePersistedState<boolean>(
+    'dashboard.showDateMilestones',
+    true,
+    parseBoolean,
+  );
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
@@ -215,6 +263,30 @@ export function DashboardView({
         });
       }
       prevLevel = p.level;
+    }
+    return events;
+  }, [matches]);
+
+  const dateGapMilestones = useMemo<readonly DateGapMilestoneEvent[]>(() => {
+    const series = matches?.series ?? [];
+    const events: DateGapMilestoneEvent[] = [];
+    for (let i = 1; i < series.length; i += 1) {
+      const prev = series[i - 1]!;
+      const curr = series[i]!;
+      if (prev.dateJst === curr.dateJst) continue;
+      const prevMs = Date.parse(`${prev.dateJst}T00:00:00Z`);
+      const currMs = Date.parse(`${curr.dateJst}T00:00:00Z`);
+      if (!Number.isFinite(prevMs) || !Number.isFinite(currMs)) continue;
+      const gapDays = Math.round((currMs - prevMs) / 86_400_000);
+      if (gapDays >= DATE_GAP_THRESHOLD_DAYS) {
+        events.push({
+          idx: i,
+          fromDateJst: prev.dateJst,
+          toDateJst: curr.dateJst,
+          gapDays,
+          gapLabel: formatDateGapLabel(gapDays),
+        });
+      }
     }
     return events;
   }, [matches]);
@@ -259,6 +331,49 @@ export function DashboardView({
         };
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);
+
+    const dateGapEventByIdx = new Map<number, DateGapMilestoneEvent>();
+    for (const ev of dateGapMilestones) {
+      dateGapEventByIdx.set(ev.idx, ev);
+    }
+
+    const dateGapLines = showDateMilestones
+      ? dateGapMilestones.map((ev) => {
+          const style = getDateGapLineStyle(ev.gapDays);
+          return {
+            xAxis: ev.idx,
+            name: `${ev.fromDateJst} → ${ev.toDateJst} (${ev.gapLabel})`,
+            label: {
+              show: false,
+              position: 'insideStartTop' as const,
+              rotate: 0,
+              offset: [0, 4],
+              formatter: `${ev.toDateJst.slice(2).replaceAll('-', '/')} (${ev.gapLabel})`,
+              color: '#e0e7ff',
+              backgroundColor: 'rgba(49, 46, 129, 0.92)',
+              borderColor: 'rgba(167, 139, 250, 0.65)',
+              borderWidth: 1,
+              padding: [2, 6],
+              borderRadius: 3,
+              fontSize: 10,
+            },
+            lineStyle: {
+              color: style.color,
+              type: 'dashed' as const,
+              width: style.width,
+            },
+            emphasis: {
+              label: {
+                show: true,
+              },
+              lineStyle: {
+                color: '#c4b5fd',
+                width: Number((style.width + 0.8).toFixed(1)),
+              },
+            },
+          };
+        })
+      : [];
 
     if (chartMode === 'pt' || chartMode === 'rankProgress') {
       const isRankProgress = chartMode === 'rankProgress';
@@ -455,6 +570,12 @@ export function DashboardView({
                 `<div style="margin-top:4px;color:${color};font-weight:600;">${badge}: ${rankEvent.fromLabel} → ${rankEvent.toLabel}</div>`,
               );
             }
+            const dateGapEvent = dateGapEventByIdx.get(idx);
+            if (dateGapEvent) {
+              lines.push(
+                `<div style="margin-top:4px;color:#c7d2fe;font-weight:600;">期間ブランク: ${dateGapEvent.fromDateJst} → ${dateGapEvent.toDateJst} (${dateGapEvent.gapLabel} / ${dateGapEvent.gapDays}日)</div>`,
+              );
+            }
             return lines.join('');
           },
         },
@@ -525,6 +646,7 @@ export function DashboardView({
                       },
                     ]),
                 ...rankMilestoneLines,
+                ...dateGapLines,
                 ...milestoneLines,
               ],
             },
@@ -614,6 +736,7 @@ export function DashboardView({
                   fontSize: 10,
                 },
               },
+              ...dateGapLines,
               ...milestoneLines,
             ],
           },
@@ -650,8 +773,10 @@ export function DashboardView({
     matches,
     milestones,
     rankMilestones,
+    dateGapMilestones,
     rankColorPieces,
     showRankMilestones,
+    showDateMilestones,
     maWindow,
     chartMode,
     meta.playerCount,
@@ -880,7 +1005,7 @@ export function DashboardView({
           </div>
 
           {chartMode === 'rank' ? (
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(['ma20', 'ma50', 'ma100'] as const).map((w) => (
                 <button
                   key={w}
@@ -895,6 +1020,18 @@ export function DashboardView({
                   {w === 'ma20' ? '20戦MA' : w === 'ma50' ? '50戦MA' : '100戦MA'}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => setShowDateMilestones((v) => !v)}
+                title="30日以上対局が空いた箇所に区切り線を表示します"
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  showDateMilestones
+                    ? 'bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                日付マイルストーン ({dateGapMilestones.length})
+              </button>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
@@ -926,6 +1063,18 @@ export function DashboardView({
                   </span>
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => setShowDateMilestones((v) => !v)}
+                title="30日以上対局が空いた箇所に区切り線を表示します"
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  showDateMilestones
+                    ? 'bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                日付マイルストーン ({dateGapMilestones.length})
+              </button>
               <button
                 type="button"
                 onClick={() => setShowRankMilestones((v) => !v)}
