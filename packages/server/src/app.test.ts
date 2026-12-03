@@ -208,8 +208,14 @@ describe('server REST API', () => {
     expect(body.series).toHaveLength(2);
     expect(body.series[0]?.uuid).toBe('u1');
     expect(body.series[0]?.level).toBe(20401);
+    expect(body.series[0]?.levelPt).toBe(1580);
+    expect(body.series[0]?.levelMaxPt).toBe(2800);
+    expect(body.series[0]?.adjustedCumulativeGradingScore).toBe(180);
     expect(body.series[1]?.cumulativeGradingScore).toBe(-10);
     expect(body.series[1]?.level).toBe(20402);
+    expect(body.series[1]?.levelPt).toBe(1410);
+    expect(body.series[1]?.levelMaxPt).toBe(3200);
+    expect(body.series[1]?.adjustedCumulativeGradingScore).toBe(1210);
   });
 
   it('CRUD /api/milestones works with gameType filtering including all', async () => {

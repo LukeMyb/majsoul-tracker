@@ -9,6 +9,7 @@ import {
   computeBasicDiff,
   computeExtendedDiff,
   extractPlayerLevel,
+  getLevelPtSpec,
   getModeDefinition,
   isGameType,
   isValidModeId,
@@ -17,6 +18,7 @@ import {
 import type {
   CompareResponse,
   ConfigResponse,
+  DailyStatsRecord,
   GameType,
   MatchesResponse,
   MatchListItem,
@@ -26,6 +28,7 @@ import type {
   ModeId,
   OverviewResponse,
   PlayerExtendedStats,
+  PlayerLevel,
   SyncRunResponse,
   SyncStatusResponse,
   TrendGranularity,
@@ -146,6 +149,7 @@ function getBucketKey(dateJst: string, granularity: TrendGranularity): string {
 function buildMatchSeries(
   ascMatches: readonly MatchRecord[],
   playerId: number,
+  dailyStats: readonly DailyStatsRecord[] = [],
 ): MatchSeriesPoint[] {
   const points: MatchSeriesPoint[] = [];
   let rankSum20 = 0;
@@ -153,8 +157,67 @@ function buildMatchSeries(
   let rankSum100 = 0;
   let cumulativeGradingScore = 0;
 
+  // 各対局の段位IDを事前抽出
+  const levels = ascMatches.map((m) => extractPlayerLevel(m.rawJson, playerId));
+
+  // (dateJst, modeId) ごとの日別スタッツ段位情報と、その日の最終対局インデックスを構築
+  const dailyLevelByKey = new Map<string, PlayerLevel>();
+  for (const d of dailyStats) {
+    if (d.stats.level) {
+      dailyLevelByKey.set(`${d.dateJst}#${d.modeId}`, d.stats.level);
+    }
+  }
+  const lastIndexByKey = new Map<string, number>();
   for (let i = 0; i < ascMatches.length; i += 1) {
     const m = ascMatches[i]!;
+    lastIndexByKey.set(`${m.dateJst}#${m.modeId}`, i);
+  }
+
+  // 先頭対局の開始時点の段位内ptを日別スタッツから逆算（取得できない場合は段位初期pt）
+  let inRankPt: number | null = null;
+  let prevLevel: number | null = null;
+  let startAbsPt: number | null = null;
+
+  if (ascMatches.length > 0) {
+    const firstMatch = ascMatches[0]!;
+    const firstLevel = levels[0] ?? null;
+    const firstSpec = getLevelPtSpec(firstLevel);
+    if (firstLevel !== null && firstSpec) {
+      const firstKey = `${firstMatch.dateJst}#${firstMatch.modeId}`;
+      const firstDailyLevel = dailyLevelByKey.get(firstKey);
+      let initialPt = firstSpec.initPt;
+
+      if (firstDailyLevel && firstDailyLevel.id === firstLevel) {
+        const lastIdx = lastIndexByKey.get(firstKey) ?? 0;
+        let sameLevelAll = true;
+        let sumGrading = 0;
+        for (let j = 0; j <= lastIdx; j += 1) {
+          const mj = ascMatches[j]!;
+          if (`${mj.dateJst}#${mj.modeId}` !== firstKey) continue;
+          if (levels[j] !== firstLevel) {
+            sameLevelAll = false;
+            break;
+          }
+          sumGrading += mj.gradingScore;
+        }
+        if (sameLevelAll) {
+          const endOfDayPt = firstDailyLevel.score + firstDailyLevel.delta;
+          initialPt = Math.max(0, Math.min(firstSpec.maxPt, endOfDayPt - sumGrading));
+        }
+      }
+
+      inRankPt = initialPt;
+      startAbsPt = firstSpec.originPt + initialPt;
+    }
+  }
+
+  let lastAdjustedCum = 0;
+
+  for (let i = 0; i < ascMatches.length; i += 1) {
+    const m = ascMatches[i]!;
+    const level = levels[i] ?? null;
+    const spec = getLevelPtSpec(level);
+
     rankSum20 += m.rank;
     rankSum50 += m.rank;
     rankSum100 += m.rank;
@@ -163,6 +226,40 @@ function buildMatchSeries(
     if (i >= 20) rankSum20 -= ascMatches[i - 20]!.rank;
     if (i >= 50) rankSum50 -= ascMatches[i - 50]!.rank;
     if (i >= 100) rankSum100 -= ascMatches[i - 100]!.rank;
+
+    let levelPt: number | null = null;
+    let levelMaxPt: number | null = null;
+    let adjustedCumulativeGradingScore = cumulativeGradingScore;
+
+    if (level !== null && spec) {
+      const levelChanged = prevLevel !== null && level !== prevLevel;
+      if (inRankPt === null || levelChanged) {
+        inRankPt = spec.initPt;
+      }
+      if (startAbsPt === null) {
+        startAbsPt = spec.originPt + inRankPt;
+      }
+
+      inRankPt += m.gradingScore;
+
+      const key = `${m.dateJst}#${m.modeId}`;
+      if (lastIndexByKey.get(key) === i) {
+        const dailyLevel = dailyLevelByKey.get(key);
+        if (dailyLevel && dailyLevel.id === level) {
+          inRankPt = dailyLevel.score + dailyLevel.delta;
+        }
+      }
+
+      const clampedPt = Math.max(0, Math.min(spec.maxPt, Math.round(inRankPt)));
+      levelPt = clampedPt;
+      levelMaxPt = spec.maxPt;
+      adjustedCumulativeGradingScore = Math.round(spec.originPt + clampedPt - startAbsPt);
+      lastAdjustedCum = adjustedCumulativeGradingScore;
+      prevLevel = level;
+    } else if (startAbsPt !== null) {
+      lastAdjustedCum += m.gradingScore;
+      adjustedCumulativeGradingScore = Math.round(lastAdjustedCum);
+    }
 
     points.push({
       index: i + 1,
@@ -174,7 +271,10 @@ function buildMatchSeries(
       score: m.score,
       gradingScore: m.gradingScore,
       cumulativeGradingScore,
-      level: extractPlayerLevel(m.rawJson, playerId),
+      adjustedCumulativeGradingScore,
+      level,
+      levelPt,
+      levelMaxPt,
       ma20: i + 1 >= 20 ? rankSum20 / 20 : null,
       ma50: i + 1 >= 50 ? rankSum50 / 50 : null,
       ma100: i + 1 >= 100 ? rankSum100 / 100 : null,
@@ -394,6 +494,7 @@ export function createApp(deps: ServerDependencies): Hono {
     const total = repo.countMatches(filter);
     const pagedDesc = repo.queryMatches(filter, { order: 'desc', limit, offset });
     const allAsc = repo.queryMatches(filter, { order: 'asc', includeRawJson: true });
+    const dailyStats = repo.queryDailyStats(filter);
 
     const items: MatchListItem[] = pagedDesc.map((m) => {
       const def = getModeDefinition(m.modeId);
@@ -414,7 +515,7 @@ export function createApp(deps: ServerDependencies): Hono {
       limit,
       offset,
       items,
-      series: buildMatchSeries(allAsc, config.playerId),
+      series: buildMatchSeries(allAsc, config.playerId, dailyStats),
     };
     return c.json(response);
   });

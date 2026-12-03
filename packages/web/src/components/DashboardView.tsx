@@ -43,6 +43,7 @@ interface RankMilestoneEvent {
   readonly toLabel: string;
   readonly isPromotion: boolean;
   readonly cumulativeGradingScore: number;
+  readonly adjustedCumulativeGradingScore: number;
 }
 
 const DEFAULT_PT_LINE_COLOR = '#38bdf8';
@@ -163,6 +164,7 @@ export function DashboardView({
   const [maWindow, setMaWindow] = useState<MaWindow>('ma20');
   const [chartMode, setChartMode] = useState<ChartMode>('rank');
   const [showRankMilestones, setShowRankMilestones] = useState(true);
+  const [adjustForRankReset, setAdjustForRankReset] = useState(true);
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
@@ -187,6 +189,7 @@ export function DashboardView({
           toLabel,
           isPromotion: p.level > prevLevel,
           cumulativeGradingScore: p.cumulativeGradingScore,
+          adjustedCumulativeGradingScore: p.adjustedCumulativeGradingScore,
         });
       }
       prevLevel = p.level;
@@ -280,7 +283,10 @@ export function DashboardView({
       const rankMilestonePoints = showRankMilestones
         ? rankMilestones.map((ev) => ({
             name: `${ev.isPromotion ? '昇段' : '降段'}: ${ev.fromLabel} → ${ev.toLabel}`,
-            coord: [ev.idx, ev.cumulativeGradingScore],
+            coord: [
+              ev.idx,
+              adjustForRankReset ? ev.adjustedCumulativeGradingScore : ev.cumulativeGradingScore,
+            ],
             symbol: 'circle',
             symbolSize: 8,
             itemStyle: {
@@ -291,6 +297,8 @@ export function DashboardView({
             label: { show: false },
           }))
         : [];
+
+      const ptSeriesName = adjustForRankReset ? '累積段位pt（昇降段補正）' : '累積段位pt（単純合算）';
 
       return {
         backgroundColor: 'transparent',
@@ -307,7 +315,10 @@ export function DashboardView({
             const point = series[idx];
             if (!point) return '';
 
-            const cumStr = formatSignedInteger(point.cumulativeGradingScore);
+            const cumValue = adjustForRankReset
+              ? point.adjustedCumulativeGradingScore
+              : point.cumulativeGradingScore;
+            const cumStr = formatSignedInteger(cumValue);
             const deltaStr = formatSignedInteger(point.gradingScore);
             const levelLabel = formatLevelLabel(point.level);
             const levelColor = getLevelColor(point.level);
@@ -315,11 +326,15 @@ export function DashboardView({
 
             const lines = [
               `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
-              `<div>累積段位pt: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+              `<div>${ptSeriesName}: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
             ];
             if (levelLabel) {
+              const inRankStr =
+                point.levelPt !== null && point.levelMaxPt !== null
+                  ? ` <span style="color:#94a3b8;">(${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt)</span>`
+                  : '';
               lines.push(
-                `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong></div>`,
+                `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr}</div>`,
               );
             }
             if (rankEvent) {
@@ -358,9 +373,11 @@ export function DashboardView({
           : {}),
         series: [
           {
-            name: '累積段位pt',
+            name: ptSeriesName,
             type: 'line',
-            data: series.map((p) => p.cumulativeGradingScore),
+            data: series.map((p) =>
+              adjustForRankReset ? p.adjustedCumulativeGradingScore : p.cumulativeGradingScore,
+            ),
             smooth: false,
             showSymbol: series.length <= 60,
             lineStyle:
@@ -464,6 +481,7 @@ export function DashboardView({
     rankMilestones,
     rankColorPieces,
     showRankMilestones,
+    adjustForRankReset,
     maWindow,
     chartMode,
     meta.playerCount,
@@ -710,6 +728,18 @@ export function DashboardView({
                   </span>
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => setAdjustForRankReset((v) => !v)}
+                title="昇段・降段時の段位初期ptリセットを考慮して累積ptを算出します"
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  adjustForRankReset
+                    ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                昇降段補正
+              </button>
               <button
                 type="button"
                 onClick={() => setShowRankMilestones((v) => !v)}

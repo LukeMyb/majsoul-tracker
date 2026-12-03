@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aggregateExtendedStats, aggregateMatches, diffNullable } from './aggregation.js';
-import { formatLevelLabel } from './constants.js';
+import { formatLevelLabel, getLevelPtSpec } from './constants.js';
 import { extractPlayerLevel, extractPlayerResult } from './schemas.js';
 import type { PlayerExtendedStats, PlayerRecord } from './schemas.js';
 
@@ -242,5 +242,22 @@ describe('extractPlayerLevel', () => {
     expect(extractPlayerLevel('{}', 10)).toBeNull();
     expect(extractPlayerLevel('invalid-json', 10)).toBeNull();
     expect(extractPlayerLevel(undefined, 10)).toBeNull();
+  });
+});
+
+describe('getLevelPtSpec', () => {
+  it('returns continuous origin offsets across promotion thresholds', () => {
+    const ketsu3 = getLevelPtSpec(20303)!;
+    const gou1 = getLevelPtSpec(20401)!;
+    const gou2 = getLevelPtSpec(20402)!;
+    const sei3 = getLevelPtSpec(10503)!;
+    const kon1 = getLevelPtSpec(10701)!;
+    const kon2 = getLevelPtSpec(10702)!;
+
+    expect(ketsu3.originPt + ketsu3.maxPt).toBe(gou1.originPt + gou1.initPt);
+    expect(gou1.originPt + gou1.maxPt).toBe(gou2.originPt + gou2.initPt);
+    expect(sei3.originPt + sei3.maxPt).toBe(kon1.originPt + kon1.initPt);
+    expect(kon1.originPt + kon1.maxPt).toBe(kon2.originPt + kon2.initPt);
+    expect(getLevelPtSpec(null)).toBeNull();
   });
 });

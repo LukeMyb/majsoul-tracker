@@ -116,3 +116,53 @@ export function formatLevelLabel(level: number | null | undefined): string | nul
   }
   return `${tierLabel}${sub}`;
 }
+
+export interface LevelPtSpec {
+  readonly initPt: number;
+  readonly maxPt: number;
+  /** 昇段ラインが次段位の初期ptと連続するように定めた通算オフセット */
+  readonly originPt: number;
+}
+
+const LEVEL_PT_SPECS: Readonly<Record<number, LevelPtSpec>> = {
+  101: { initPt: 0, maxPt: 20, originPt: 0 },
+  102: { initPt: 0, maxPt: 80, originPt: 20 },
+  103: { initPt: 0, maxPt: 200, originPt: 100 },
+  201: { initPt: 300, maxPt: 600, originPt: 0 },
+  202: { initPt: 400, maxPt: 800, originPt: 200 },
+  203: { initPt: 500, maxPt: 1000, originPt: 500 },
+  301: { initPt: 600, maxPt: 1200, originPt: 900 },
+  302: { initPt: 700, maxPt: 1400, originPt: 1400 },
+  303: { initPt: 1000, maxPt: 2000, originPt: 1800 },
+  401: { initPt: 1400, maxPt: 2800, originPt: 2400 },
+  402: { initPt: 1600, maxPt: 3200, originPt: 3600 },
+  403: { initPt: 1800, maxPt: 3600, originPt: 5000 },
+  501: { initPt: 2000, maxPt: 4000, originPt: 6600 },
+  502: { initPt: 3000, maxPt: 6000, originPt: 7600 },
+  503: { initPt: 4500, maxPt: 9000, originPt: 9100 },
+};
+
+/**
+ * 雀魂の段位IDに対応する初期pt・昇段必要pt・連続通算オフセットを返す。
+ */
+export function getLevelPtSpec(level: number | null | undefined): LevelPtSpec | null {
+  if (typeof level !== 'number' || !Number.isInteger(level) || level <= 0) {
+    return null;
+  }
+  const key = level % 1000;
+  const fixed = LEVEL_PT_SPECS[key];
+  if (fixed) {
+    return fixed;
+  }
+  const tier = Math.floor(key / 100);
+  const sub = key % 100;
+  if (tier === 6 || (tier === 7 && sub >= 1)) {
+    const lvIndex = tier === 6 ? 0 : sub - 1;
+    return {
+      initPt: 1000,
+      maxPt: 2000,
+      originPt: 17100 + lvIndex * 1000,
+    };
+  }
+  return null;
+}
