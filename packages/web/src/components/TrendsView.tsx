@@ -9,7 +9,10 @@ import type {
   TrendsResponse,
 } from '@majsoul-tracker/shared';
 import { fetchTrends } from '../lib/api.js';
+import { createEnumParser, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
+
+const parseGranularity = createEnumParser(['day', 'week', 'month'] as const);
 
 interface TrendsViewProps {
   readonly gameType: GameType;
@@ -45,7 +48,11 @@ export function TrendsView({
   selectedModes,
   milestones,
 }: TrendsViewProps) {
-  const [granularity, setGranularity] = useState<TrendGranularity>('day');
+  const [granularity, setGranularity] = usePersistedState<TrendGranularity>(
+    'trends.granularity',
+    'day',
+    parseGranularity,
+  );
   const [data, setData] = useState<TrendsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

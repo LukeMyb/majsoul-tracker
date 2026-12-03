@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
 import { formatLevelLabel, GAME_TYPE_META } from '@majsoul-tracker/shared';
@@ -17,6 +17,7 @@ import {
 } from '../lib/format.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
+import { createEnumParser, parseBoolean, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 
 interface DashboardViewProps {
@@ -32,6 +33,9 @@ interface DashboardViewProps {
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
 type ChartMode = 'rank' | 'pt';
+
+const parseMaWindow = createEnumParser(['ma20', 'ma50', 'ma100'] as const);
+const parseChartMode = createEnumParser(['rank', 'pt'] as const);
 
 interface RankMilestoneEvent {
   readonly idx: number;
@@ -168,10 +172,26 @@ export function DashboardView({
   pageLimit,
   onChangePageOffset,
 }: DashboardViewProps) {
-  const [maWindow, setMaWindow] = useState<MaWindow>('ma20');
-  const [chartMode, setChartMode] = useState<ChartMode>('rank');
-  const [showRankMilestones, setShowRankMilestones] = useState(true);
-  const [adjustForRankReset, setAdjustForRankReset] = useState(true);
+  const [maWindow, setMaWindow] = usePersistedState<MaWindow>(
+    'dashboard.maWindow',
+    'ma20',
+    parseMaWindow,
+  );
+  const [chartMode, setChartMode] = usePersistedState<ChartMode>(
+    'dashboard.chartMode',
+    'rank',
+    parseChartMode,
+  );
+  const [showRankMilestones, setShowRankMilestones] = usePersistedState<boolean>(
+    'dashboard.showRankMilestones',
+    true,
+    parseBoolean,
+  );
+  const [adjustForRankReset, setAdjustForRankReset] = usePersistedState<boolean>(
+    'dashboard.adjustForRankReset',
+    true,
+    parseBoolean,
+  );
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);

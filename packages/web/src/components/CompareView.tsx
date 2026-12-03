@@ -18,6 +18,13 @@ import {
 } from '../lib/format.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { BetterDirection, MetricFormat } from '../lib/statsCatalog.js';
+import {
+  createEnumParser,
+  parseBoolean,
+  parseDateString,
+  parsePositiveInt,
+  usePersistedState,
+} from '../lib/storage.js';
 
 interface CompareViewProps {
   readonly gameType: GameType;
@@ -75,6 +82,8 @@ function getDiffColorClass(diff: number | null, better: BetterDirection): string
 
 type CompareMode = 'date' | 'count';
 
+const parseCompareMode = createEnumParser(['date', 'count'] as const);
+
 export function CompareView({
   gameType,
   selectedModes,
@@ -83,17 +92,37 @@ export function CompareView({
   maxDate,
 }: CompareViewProps) {
   const today = maxDate ?? todayJst();
-  const [compareMode, setCompareMode] = useState<CompareMode>('date');
-  const [fromA, setFromA] = useState<string>(() => minDate ?? daysAgoJst(59));
-  const [toA, setToA] = useState<string>(() => daysAgoJst(15));
-  const [fromB, setFromB] = useState<string>(() => daysAgoJst(14));
-  const [toB, setToB] = useState<string>(() => today);
+  const [compareMode, setCompareMode] = usePersistedState<CompareMode>(
+    'compare.mode',
+    'date',
+    parseCompareMode,
+  );
+  const [fromA, setFromA] = usePersistedState<string>(
+    'compare.fromA',
+    () => minDate ?? daysAgoJst(59),
+    parseDateString,
+  );
+  const [toA, setToA] = usePersistedState<string>(
+    'compare.toA',
+    () => daysAgoJst(15),
+    parseDateString,
+  );
+  const [fromB, setFromB] = usePersistedState<string>(
+    'compare.fromB',
+    () => daysAgoJst(14),
+    parseDateString,
+  );
+  const [toB, setToB] = usePersistedState<string>('compare.toB', () => today, parseDateString);
 
-  const [countA, setCountA] = useState<number>(100);
-  const [countAInput, setCountAInput] = useState<string>('100');
-  const [allBeforeA, setAllBeforeA] = useState<boolean>(false);
-  const [countB, setCountB] = useState<number>(100);
-  const [countBInput, setCountBInput] = useState<string>('100');
+  const [countA, setCountA] = usePersistedState<number>('compare.countA', 100, parsePositiveInt);
+  const [countAInput, setCountAInput] = useState<string>(() => String(countA));
+  const [allBeforeA, setAllBeforeA] = usePersistedState<boolean>(
+    'compare.allBeforeA',
+    false,
+    parseBoolean,
+  );
+  const [countB, setCountB] = usePersistedState<number>('compare.countB', 100, parsePositiveInt);
+  const [countBInput, setCountBInput] = useState<string>(() => String(countB));
 
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(true);

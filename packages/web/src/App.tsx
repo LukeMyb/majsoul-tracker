@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_IDS_BY_GAME_TYPE } from '@majsoul-tracker/shared';
 import type {
   ConfigResponse,
@@ -17,6 +17,14 @@ import {
   fetchSyncStatus,
   runManualSync,
 } from './lib/api.js';
+import {
+  createEnumParser,
+  parseDateString,
+  parsePositiveInt,
+  readStorage,
+  usePersistedState,
+  writeStorage,
+} from './lib/storage.js';
 import { CompareView } from './components/CompareView.js';
 import { DashboardView } from './components/DashboardView.js';
 import { GlobalFilters } from './components/GlobalFilters.js';
@@ -28,16 +36,68 @@ import { TrendsView } from './components/TrendsView.js';
 
 const PAGE_LIMIT = 50;
 
+const parseGameType = createEnumParser(['pl3', 'pl4'] as const);
+const parseActiveTab = createEnumParser(['dashboard', 'compare', 'trends'] as const);
+const parseRangeMode = createEnumParser(['date', 'count'] as const);
+
+type SelectedModesByGameType = Partial<Record<GameType, readonly ModeId[]>>;
+
+function parseSelectedModesByGameType(raw: unknown): SelectedModesByGameType | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const result: Partial<Record<GameType, readonly ModeId[]>> = {};
+  for (const gt of ['pl3', 'pl4'] as const) {
+    const entry = obj[gt];
+    if (!Array.isArray(entry)) continue;
+    const allowed = MODE_IDS_BY_GAME_TYPE[gt];
+    const valid = [
+      ...new Set(
+        entry.filter((m): m is ModeId => typeof m === 'number' && allowed.includes(m as ModeId)),
+      ),
+    ];
+    if (valid.length > 0) {
+      result[gt] = valid;
+    }
+  }
+  return result;
+}
+
 export default function App() {
   const [config, setConfig] = useState<ConfigResponse | null>(null);
-  const [gameType, setGameType] = useState<GameType>('pl3');
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const userSelectedGameTypeRef = useRef(false);
+  const [gameType, setGameType] = useState<GameType>(
+    () => readStorage('gameType', parseGameType) ?? 'pl3',
+  );
+  const [activeTab, setActiveTab] = usePersistedState<ActiveTab>(
+    'activeTab',
+    'dashboard',
+    parseActiveTab,
+  );
 
-  const [rangeMode, setRangeMode] = useState<RangeMode>('date');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [recentMatches, setRecentMatches] = useState(100);
-  const [selectedModes, setSelectedModes] = useState<readonly ModeId[]>(MODE_IDS_BY_GAME_TYPE.pl3);
+  const [rangeMode, setRangeMode] = usePersistedState<RangeMode>(
+    'global.rangeMode',
+    'date',
+    parseRangeMode,
+  );
+  const [from, setFrom] = usePersistedState<string>('global.from', '', parseDateString);
+  const [to, setTo] = usePersistedState<string>('global.to', '', parseDateString);
+  const [recentMatches, setRecentMatches] = usePersistedState<number>(
+    'global.recentMatches',
+    100,
+    parsePositiveInt,
+  );
+  const [selectedModesByGameType, setSelectedModesByGameType] =
+    usePersistedState<SelectedModesByGameType>(
+      'global.selectedModes',
+      {},
+      parseSelectedModesByGameType,
+    );
+  const selectedModes = useMemo(
+    () => selectedModesByGameType[gameType] ?? MODE_IDS_BY_GAME_TYPE[gameType],
+    [selectedModesByGameType, gameType],
+  );
   const [pageOffset, setPageOffset] = useState(0);
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -59,8 +119,12 @@ export default function App() {
       .then(([cfg, status]) => {
         if (!active) return;
         setConfig(cfg);
-        setGameType(cfg.defaultGameType);
-        setSelectedModes(MODE_IDS_BY_GAME_TYPE[cfg.defaultGameType]);
+        if (
+          !userSelectedGameTypeRef.current &&
+          readStorage('gameType', parseGameType) === undefined
+        ) {
+          setGameType(cfg.defaultGameType);
+        }
         setSyncStatus(status);
       })
       .catch((err: unknown) => {
@@ -134,8 +198,9 @@ export default function App() {
   }, [gameType]);
 
   const handleChangeGameType = (nextGt: GameType) => {
+    userSelectedGameTypeRef.current = true;
+    writeStorage('gameType', nextGt);
     setGameType(nextGt);
-    setSelectedModes(MODE_IDS_BY_GAME_TYPE[nextGt]);
     setPageOffset(0);
   };
 
@@ -156,7 +221,10 @@ export default function App() {
   };
 
   const handleChangeModes = (nextModes: readonly ModeId[]) => {
-    setSelectedModes(nextModes);
+    setSelectedModesByGameType((prev) => ({
+      ...prev,
+      [gameType]: nextModes,
+    }));
     setPageOffset(0);
   };
 
