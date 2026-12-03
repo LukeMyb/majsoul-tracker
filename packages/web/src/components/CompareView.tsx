@@ -186,6 +186,62 @@ export function CompareView({
     setToB(maxDate ?? todayJst());
   };
 
+  const applyDatePreset = (
+    nextFromA: string,
+    nextToA: string,
+    nextFromB: string,
+    nextToB: string,
+  ) => {
+    setCompareMode('date');
+    setFromA(nextFromA);
+    setToA(nextToA);
+    setFromB(nextFromB);
+    setToB(nextToB);
+  };
+
+  const baseDate = todayJst();
+  const thisMonthStart = `${baseDate.slice(0, 7)}-01`;
+  const prevMonthEnd = addDaysJst(thisMonthStart, -1);
+  const prevMonthStart = `${prevMonthEnd.slice(0, 7)}-01`;
+
+  const datePresets = [
+    {
+      label: '直近7日 vs 前7日',
+      fromA: addDaysJst(baseDate, -13),
+      toA: addDaysJst(baseDate, -7),
+      fromB: addDaysJst(baseDate, -6),
+      toB: baseDate,
+    },
+    {
+      label: '直近14日 vs 前14日',
+      fromA: addDaysJst(baseDate, -27),
+      toA: addDaysJst(baseDate, -14),
+      fromB: addDaysJst(baseDate, -13),
+      toB: baseDate,
+    },
+    {
+      label: '直近30日 vs 前30日',
+      fromA: addDaysJst(baseDate, -59),
+      toA: addDaysJst(baseDate, -30),
+      fromB: addDaysJst(baseDate, -29),
+      toB: baseDate,
+    },
+    {
+      label: '直近30日 vs それ以前すべて',
+      fromA: minDate ?? '',
+      toA: addDaysJst(baseDate, -30),
+      fromB: addDaysJst(baseDate, -29),
+      toB: baseDate,
+    },
+    {
+      label: '今月 vs 先月',
+      fromA: prevMonthStart,
+      toA: prevMonthEnd,
+      fromB: thisMonthStart,
+      toB: baseDate,
+    },
+  ] as const;
+
   const applyCountPreset = (nextCountB: number, nextCountA: number | null) => {
     setCompareMode('count');
     setCountB(nextCountB);
@@ -312,26 +368,54 @@ export function CompareView({
           </div>
 
           {compareMode === 'date' ? (
-            milestones.length > 0 && (
-              <div className="flex items-center gap-2">
-                <Flag className="h-3.5 w-3.5 text-amber-400" />
-                <select
-                  aria-label="マイルストーン前後で比較"
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) applyMilestoneSplit(e.target.value);
-                  }}
-                  className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none"
-                >
-                  <option value="">マイルストーン前後で自動設定...</option>
-                  {milestones.map((m) => (
-                    <option key={m.id} value={m.dateJst}>
-                      {m.dateJst}「{m.title}」の前後を比較
-                    </option>
-                  ))}
-                </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {datePresets.map((preset) => {
+                  const active =
+                    fromA === preset.fromA &&
+                    toA === preset.toA &&
+                    fromB === preset.fromB &&
+                    toB === preset.toB;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() =>
+                        applyDatePreset(preset.fromA, preset.toA, preset.fromB, preset.toB)
+                      }
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                        active
+                          ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                          : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
-            )
+
+              {milestones.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <Flag className="h-3.5 w-3.5 text-amber-400" />
+                  <select
+                    aria-label="マイルストーン前後で比較"
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) applyMilestoneSplit(e.target.value);
+                    }}
+                    className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="">マイルストーン前後で自動設定...</option>
+                    {milestones.map((m) => (
+                      <option key={m.id} value={m.dateJst}>
+                        {m.dateJst}「{m.title}」の前後を比較
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="flex flex-wrap items-center gap-1">
               {(
