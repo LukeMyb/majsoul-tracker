@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "dev": "tsx watch src/index.ts"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@majsoul-tracker/collector": "workspace:*",
     "@majsoul-tracker/shared": "workspace:*",
-    "better-sqlite3": "^13.2.0"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^9.6.0"
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
   }
 }

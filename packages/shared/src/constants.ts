@@ -1,0 +1,88 @@
+export const GAME_TYPES = ['pl4', 'pl3'] as const;
+export type GameType = (typeof GAME_TYPES)[number];
+
+export type RoomTier = 'gold' | 'jade' | 'throne';
+export type RoundLength = 'east' | 'south';
+
+export interface ModeDefinition {
+  readonly id: ModeId;
+  readonly gameType: GameType;
+  readonly room: RoomTier;
+  readonly length: RoundLength;
+  readonly label: string;
+  readonly shortLabel: string;
+}
+
+export const MODE_DEFINITIONS = [
+  // 四麻 (pl4)
+  { id: 8, gameType: 'pl4', room: 'gold', length: 'east', label: '金の間・東風', shortLabel: '金東' },
+  { id: 9, gameType: 'pl4', room: 'gold', length: 'south', label: '金の間・半荘', shortLabel: '金南' },
+  { id: 11, gameType: 'pl4', room: 'jade', length: 'east', label: '玉の間・東風', shortLabel: '玉東' },
+  { id: 12, gameType: 'pl4', room: 'jade', length: 'south', label: '玉の間・半荘', shortLabel: '玉南' },
+  { id: 15, gameType: 'pl4', room: 'throne', length: 'east', label: '王座の間・東風', shortLabel: '王東' },
+  { id: 16, gameType: 'pl4', room: 'throne', length: 'south', label: '王座の間・半荘', shortLabel: '王南' },
+  // 三麻 (pl3)
+  { id: 21, gameType: 'pl3', room: 'gold', length: 'east', label: '金の間・東風', shortLabel: '金東' },
+  { id: 22, gameType: 'pl3', room: 'gold', length: 'south', label: '金の間・半荘', shortLabel: '金南' },
+  { id: 23, gameType: 'pl3', room: 'jade', length: 'east', label: '玉の間・東風', shortLabel: '玉東' },
+  { id: 24, gameType: 'pl3', room: 'jade', length: 'south', label: '玉の間・半荘', shortLabel: '玉南' },
+  { id: 25, gameType: 'pl3', room: 'throne', length: 'east', label: '王座の間・東風', shortLabel: '王東' },
+  { id: 26, gameType: 'pl3', room: 'throne', length: 'south', label: '王座の間・半荘', shortLabel: '王南' },
+] as const;
+
+export type ModeId = (typeof MODE_DEFINITIONS)[number]['id'];
+
+export const ALL_MODE_IDS: readonly ModeId[] = MODE_DEFINITIONS.map((m) => m.id);
+
+export const MODE_IDS_BY_GAME_TYPE: Readonly<Record<GameType, readonly ModeId[]>> = {
+  pl4: [16, 15, 12, 11, 9, 8],
+  pl3: [26, 25, 24, 23, 22, 21],
+};
+
+export interface GameTypeMeta {
+  readonly gameType: GameType;
+  readonly label: string;
+  readonly playerCount: 3 | 4;
+  readonly initialScore: 25000 | 35000;
+  readonly baseAvgRank: 2.0 | 2.5;
+  readonly modeIds: readonly ModeId[];
+}
+
+export const GAME_TYPE_META: Readonly<Record<GameType, GameTypeMeta>> = {
+  pl4: {
+    gameType: 'pl4',
+    label: '四麻',
+    playerCount: 4,
+    initialScore: 25000,
+    baseAvgRank: 2.5,
+    modeIds: MODE_IDS_BY_GAME_TYPE.pl4,
+  },
+  pl3: {
+    gameType: 'pl3',
+    label: '三麻',
+    playerCount: 3,
+    initialScore: 35000,
+    baseAvgRank: 2.0,
+    modeIds: MODE_IDS_BY_GAME_TYPE.pl3,
+  },
+};
+
+export function isGameType(value: string): value is GameType {
+  return value === 'pl4' || value === 'pl3';
+}
+
+export function isValidModeId(value: number): value is ModeId {
+  return ALL_MODE_IDS.includes(value as ModeId);
+}
+
+export function getModesForGameType(gameType: GameType): readonly ModeDefinition[] {
+  return MODE_DEFINITIONS.filter((m) => m.gameType === gameType);
+}
+
+export function getModeDefinition(modeId: number): ModeDefinition | undefined {
+  return MODE_DEFINITIONS.find((m) => m.id === modeId);
+}
+
+export function formatModesQueryParam(modeIds: readonly number[]): string {
+  return modeIds.join('.');
+}
