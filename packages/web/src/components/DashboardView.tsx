@@ -1,0 +1,555 @@
+import { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import type { EChartsCoreOption } from 'echarts';
+import { GAME_TYPE_META } from '@majsoul-tracker/shared';
+import type {
+  GameType,
+  MatchesResponse,
+  Milestone,
+  OverviewResponse,
+} from '@majsoul-tracker/shared';
+import {
+  formatDecimal,
+  formatInteger,
+  formatJstDateTime,
+  formatPercent,
+  formatSignedInteger,
+} from '../lib/format.js';
+import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
+import type { MetricFormat } from '../lib/statsCatalog.js';
+import { EChart } from './EChart.js';
+
+interface DashboardViewProps {
+  readonly gameType: GameType;
+  readonly overview: OverviewResponse | null;
+  readonly matches: MatchesResponse | null;
+  readonly milestones: readonly Milestone[];
+  readonly loading: boolean;
+  readonly pageOffset: number;
+  readonly pageLimit: number;
+  readonly onChangePageOffset: (nextOffset: number) => void;
+}
+
+type MaWindow = 'ma20' | 'ma50' | 'ma100';
+type ChartMode = 'rank' | 'pt';
+
+function formatMetric(value: number | null, fmt: MetricFormat): string {
+  switch (fmt) {
+    case 'percent':
+      return formatPercent(value);
+    case 'integer':
+      return formatInteger(value);
+    case 'signedInteger':
+      return formatSignedInteger(value);
+    case 'decimal2':
+      return formatDecimal(value, 2);
+    case 'count':
+      return formatInteger(value);
+  }
+}
+
+function getRankColors(playerCount: 3 | 4): readonly string[] {
+  return playerCount === 3
+    ? ['#10b981', '#38bdf8', '#f43f5e']
+    : ['#10b981', '#38bdf8', '#f59e0b', '#f43f5e'];
+}
+
+function getRankBadgeClass(rank: number, playerCount: 3 | 4): string {
+  if (rank === 1) return 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40';
+  if (rank === 2) return 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40';
+  if (playerCount === 4 && rank === 3) {
+    return 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40';
+  }
+  return 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40';
+}
+
+export function DashboardView({
+  gameType,
+  overview,
+  matches,
+  milestones,
+  loading,
+  pageOffset,
+  pageLimit,
+  onChangePageOffset,
+}: DashboardViewProps) {
+  const [maWindow, setMaWindow] = useState<MaWindow>('ma20');
+  const [chartMode, setChartMode] = useState<ChartMode>('rank');
+
+  const meta = GAME_TYPE_META[gameType];
+  const rankColors = getRankColors(meta.playerCount);
+
+  const chartOption = useMemo<EChartsCoreOption>(() => {
+    const series = matches?.series ?? [];
+    const xLabels = series.map((p) => `#${p.index} (${p.dateJst.slice(5)})`);
+
+    // マイルストーン日付に該当する最初の対局インデックスを探す
+    const milestoneLines = milestones
+      .map((ms) => {
+        const idx = series.findIndex((p) => p.dateJst >= ms.dateJst);
+        if (idx === -1) return null;
+        return {
+          xAxis: idx,
+          name: `${ms.dateJst} ${ms.title}`,
+          label: {
+            formatter: ms.title,
+            color: '#fbbf24',
+            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+            padding: [2, 5],
+            borderRadius: 3,
+            fontSize: 11,
+          },
+          lineStyle: {
+            color: '#f59e0b',
+            type: 'dashed' as const,
+            width: 1.5,
+          },
+        };
+      })
+      .filter((v): v is NonNullable<typeof v> => v !== null);
+
+    if (chartMode === 'pt') {
+      return {
+        backgroundColor: 'transparent',
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: '#161b22',
+          borderColor: '#30363d',
+          textStyle: { color: '#e6edf3', fontSize: 12 },
+        },
+        grid: { left: 52, right: 20, top: 36, bottom: 32 },
+        xAxis: {
+          type: 'category',
+          data: xLabels,
+          axisLine: { lineStyle: { color: '#334155' } },
+          axisLabel: { color: '#94a3b8', fontSize: 11 },
+        },
+        yAxis: {
+          type: 'value',
+          axisLabel: { color: '#94a3b8', fontSize: 11 },
+          splitLine: { lineStyle: { color: '#1e293b' } },
+        },
+        series: [
+          {
+            name: '累積段位pt',
+            type: 'line',
+            data: series.map((p) => p.cumulativeGradingScore),
+            smooth: false,
+            showSymbol: series.length <= 60,
+            lineStyle: { width: 2, color: '#38bdf8' },
+            areaStyle: { color: 'rgba(56, 189, 248, 0.12)' },
+            markLine: {
+              symbol: ['none', 'none'],
+              data: [
+                { yAxis: 0, lineStyle: { color: '#475569', type: 'dashed' }, label: { show: false } },
+                ...milestoneLines,
+              ],
+            },
+          },
+        ],
+      };
+    }
+
+    const maLabel = maWindow === 'ma20' ? '20戦移動平均' : maWindow === 'ma50' ? '50戦移動平均' : '100戦移動平均';
+    const maData = series.map((p) => {
+      const val = p[maWindow];
+      return val !== null ? Number(val.toFixed(3)) : null;
+    });
+
+    return {
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: '#161b22',
+        borderColor: '#30363d',
+        textStyle: { color: '#e6edf3', fontSize: 12 },
+      },
+      legend: {
+        top: 0,
+        right: 12,
+        textStyle: { color: '#94a3b8', fontSize: 11 },
+      },
+      grid: { left: 42, right: 20, top: 36, bottom: 32 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLine: { lineStyle: { color: '#334155' } },
+        axisLabel: { color: '#94a3b8', fontSize: 11 },
+      },
+      yAxis: {
+        type: 'value',
+        inverse: true,
+        min: 1,
+        max: meta.playerCount,
+        interval: 1,
+        axisLabel: { color: '#94a3b8', fontSize: 11, formatter: '{value}位' },
+        splitLine: { lineStyle: { color: '#1e293b' } },
+      },
+      series: [
+        {
+          name: '対局順位',
+          type: 'line',
+          data: series.map((p) => p.rank),
+          showSymbol: series.length <= 80,
+          symbolSize: 5,
+          lineStyle: { width: 1, color: 'rgba(148, 163, 184, 0.35)' },
+          itemStyle: { color: '#94a3b8' },
+        },
+        {
+          name: maLabel,
+          type: 'line',
+          data: maData,
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 2.5, color: '#10b981' },
+          markLine: {
+            symbol: ['none', 'none'],
+            data: [
+              {
+                yAxis: meta.baseAvgRank,
+                lineStyle: { color: '#64748b', type: 'dashed' },
+                label: {
+                  formatter: `基準 ${meta.baseAvgRank.toFixed(2)}`,
+                  color: '#94a3b8',
+                  fontSize: 10,
+                },
+              },
+              ...milestoneLines,
+            ],
+          },
+        },
+      ],
+    };
+  }, [matches, milestones, maWindow, chartMode, meta.playerCount, meta.baseAvgRank]);
+
+  if (loading && !overview) {
+    return (
+      <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
+        データを読み込み中...
+      </div>
+    );
+  }
+
+  const basic = overview?.basic;
+  const extended = overview?.extended;
+  const totalMatches = matches?.total ?? 0;
+  const currentPage = Math.floor(pageOffset / pageLimit) + 1;
+  const totalPages = Math.max(1, Math.ceil(totalMatches / pageLimit));
+
+  return (
+    <div className="space-y-5">
+      {/* 1. 基本戦績サマリー */}
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-200">
+            基本戦績サマリー（{meta.label}）
+          </h2>
+          <span className="text-xs text-slate-400 tabular-nums">
+            {basic?.matchCount ?? 0} 戦 / {extended?.roundCount ?? 0} 局
+          </span>
+        </div>
+
+        {/* KPI カード群 */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">平均順位</div>
+            <div
+              className={`mt-1 text-xl font-bold tabular-nums ${
+                basic?.avgRank !== null && basic?.avgRank !== undefined
+                  ? basic.avgRank < meta.baseAvgRank
+                    ? 'text-emerald-400'
+                    : basic.avgRank > meta.baseAvgRank
+                      ? 'text-rose-400'
+                      : 'text-slate-100'
+                  : 'text-slate-400'
+              }`}
+            >
+              {formatDecimal(basic?.avgRank, 3)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              基準 {meta.baseAvgRank.toFixed(2)}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">段位pt累計</div>
+            <div
+              className={`mt-1 text-xl font-bold tabular-nums ${
+                (basic?.totalGradingScore ?? 0) > 0
+                  ? 'text-emerald-400'
+                  : (basic?.totalGradingScore ?? 0) < 0
+                    ? 'text-rose-400'
+                    : 'text-slate-100'
+              }`}
+            >
+              {formatSignedInteger(basic?.totalGradingScore)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">pt</div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">トップ率</div>
+            <div className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">
+              {formatPercent(basic?.topRate)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              1位 {basic?.rankCounts[0] ?? 0}回
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">
+              {meta.playerCount === 4 ? '連対率 / ラス回避' : '連対率（ラス回避）'}
+            </div>
+            <div className="mt-1 text-xl font-bold text-sky-300 tabular-nums">
+              {formatPercent(basic?.rentaiRate)}
+            </div>
+            {meta.playerCount === 4 && (
+              <div className="mt-0.5 text-[10px] text-slate-400 tabular-nums">
+                ラス回避 {formatPercent(basic?.lastAvoidRate)}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">平均素点</div>
+            <div className="mt-1 text-xl font-bold text-slate-100 tabular-nums">
+              {formatInteger(basic?.avgScore)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+              最高 {formatInteger(basic?.maxScore)}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">飛び率</div>
+            <div className="mt-1 text-xl font-bold text-rose-300 tabular-nums">
+              {formatPercent(basic?.bustRate)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+              最低 {formatInteger(basic?.minScore)}
+            </div>
+          </div>
+        </div>
+
+        {/* 着順分布 横積みゲージバー */}
+        <div className="mt-4">
+          <div className="mb-1.5 flex items-center justify-between text-xs text-slate-400">
+            <span>着順分布</span>
+            <div className="flex flex-wrap gap-3 tabular-nums">
+              {(basic?.rankCounts ?? []).map((cnt, idx) => (
+                <span key={idx} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-sm"
+                    style={{ backgroundColor: rankColors[idx] }}
+                  />
+                  <span className="text-slate-300">
+                    {idx + 1}位: {formatPercent(basic?.rankRates[idx])} ({cnt})
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="flex h-4 w-full overflow-hidden rounded-full bg-slate-900">
+            {(basic?.rankRates ?? []).map((rate, idx) => {
+              const pct = rate !== null ? rate * 100 : 0;
+              if (pct <= 0) return null;
+              return (
+                <div
+                  key={idx}
+                  style={{ width: `${pct}%`, backgroundColor: rankColors[idx] }}
+                  title={`${idx + 1}位: ${pct.toFixed(2)}%`}
+                  className="h-full transition-all duration-300"
+                />
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* 2. 順位・ポイント推移グラフ (ECharts) */}
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-slate-200">
+              {chartMode === 'rank' ? '順位推移・移動平均' : '累積段位pt推移'}
+            </h2>
+            <div className="inline-flex rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
+              <button
+                type="button"
+                onClick={() => setChartMode('rank')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                  chartMode === 'rank' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
+                }`}
+              >
+                順位
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('pt')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                  chartMode === 'pt' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
+                }`}
+              >
+                累積pt
+              </button>
+            </div>
+          </div>
+
+          {chartMode === 'rank' && (
+            <div className="flex items-center gap-1">
+              {(['ma20', 'ma50', 'ma100'] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setMaWindow(w)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    maWindow === w
+                      ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                      : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {w === 'ma20' ? '20戦MA' : w === 'ma50' ? '50戦MA' : '100戦MA'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {(matches?.series.length ?? 0) === 0 ? (
+          <div className="flex h-64 items-center justify-center text-sm text-slate-500">
+            対象期間の対局データがありません
+          </div>
+        ) : (
+          <EChart option={chartOption} height={300} />
+        )}
+      </section>
+
+      {/* 3. 詳細スタッツパネル */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-slate-200">詳細スタッツ（加重平均復元）</h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {EXTENDED_STAT_CATEGORIES.map((category) => (
+            <div
+              key={category.id}
+              className="rounded-xl border border-slate-800 bg-[#161b22] p-4"
+            >
+              <h3 className="mb-3 border-b border-slate-800 pb-2 text-xs font-semibold tracking-wide text-slate-300">
+                {category.title}
+              </h3>
+              <dl className="divide-y divide-slate-800/60 text-xs">
+                {category.items.map((item) => {
+                  const val = extended ? extended[item.key] : null;
+                  return (
+                    <div key={item.key} className="flex items-center justify-between py-1.5">
+                      <dt className="text-slate-400">{item.label}</dt>
+                      <dd className="font-semibold text-slate-100 tabular-nums">
+                        {formatMetric(val, item.format)}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. 対局履歴テーブル */}
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-slate-200">
+            対局履歴（全 {totalMatches} 戦）
+          </h2>
+          <div className="flex items-center gap-2 text-xs text-slate-400 tabular-nums">
+            <span>
+              {currentPage} / {totalPages} ページ
+            </span>
+            <button
+              type="button"
+              disabled={pageOffset <= 0}
+              onClick={() => onChangePageOffset(Math.max(0, pageOffset - pageLimit))}
+              className="inline-flex items-center rounded border border-slate-700 bg-slate-900 p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={pageOffset + pageLimit >= totalMatches}
+              onClick={() => onChangePageOffset(pageOffset + pageLimit)}
+              className="inline-flex items-center rounded border border-slate-700 bg-slate-900 p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-40"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-800 text-slate-400">
+              <tr>
+                <th className="py-2 pr-4 font-medium">日時 (JST)</th>
+                <th className="py-2 pr-4 font-medium">卓</th>
+                <th className="py-2 pr-4 font-medium">順位</th>
+                <th className="py-2 pr-4 text-right font-medium">素点</th>
+                <th className="py-2 pr-4 text-right font-medium">段位pt</th>
+                <th className="py-2 text-right font-medium">牌譜</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60 tabular-nums">
+              {(matches?.items ?? []).map((m) => (
+                <tr key={m.uuid} className="hover:bg-slate-800/40">
+                  <td className="py-2 pr-4 text-slate-300">{formatJstDateTime(m.startTime)}</td>
+                  <td className="py-2 pr-4 text-slate-300">{m.modeLabel}</td>
+                  <td className="py-2 pr-4">
+                    <span
+                      className={`inline-flex rounded px-2 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(m.rank, meta.playerCount)}`}
+                    >
+                      {m.rank}位
+                    </span>
+                  </td>
+                  <td
+                    className={`py-2 pr-4 text-right font-medium ${
+                      m.score < 0 ? 'text-rose-400' : 'text-slate-100'
+                    }`}
+                  >
+                    {m.score.toLocaleString('ja-JP')}
+                  </td>
+                  <td
+                    className={`py-2 pr-4 text-right font-medium ${
+                      m.gradingScore > 0
+                        ? 'text-emerald-400'
+                        : m.gradingScore < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {formatSignedInteger(m.gradingScore)}
+                  </td>
+                  <td className="py-2 text-right">
+                    <a
+                      href={m.paifuUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 hover:underline"
+                    >
+                      開く
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </td>
+                </tr>
+              ))}
+              {(matches?.items.length ?? 0) === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    対局履歴がありません
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

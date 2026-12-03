@@ -1,0 +1,186 @@
+import { Calendar, Filter } from 'lucide-react';
+import { daysAgoJst, getModesForGameType, todayJst } from '@majsoul-tracker/shared';
+import type { GameType, Milestone, ModeId } from '@majsoul-tracker/shared';
+
+interface GlobalFiltersProps {
+  readonly gameType: GameType;
+  readonly from: string;
+  readonly to: string;
+  readonly onChangeRange: (from: string, to: string) => void;
+  readonly selectedModes: readonly ModeId[];
+  readonly onChangeModes: (modes: readonly ModeId[]) => void;
+  readonly milestones: readonly Milestone[];
+  readonly showDateRange?: boolean;
+}
+
+export function GlobalFilters({
+  gameType,
+  from,
+  to,
+  onChangeRange,
+  selectedModes,
+  onChangeModes,
+  milestones,
+  showDateRange = true,
+}: GlobalFiltersProps) {
+  const modeDefs = getModesForGameType(gameType);
+  const allModeIds = modeDefs.map((m) => m.id);
+  const eastModeIds = modeDefs.filter((m) => m.length === 'east').map((m) => m.id);
+  const southModeIds = modeDefs.filter((m) => m.length === 'south').map((m) => m.id);
+
+  const today = todayJst();
+  const thisMonthStart = `${today.slice(0, 7)}-01`;
+
+  const toggleMode = (id: ModeId) => {
+    if (selectedModes.includes(id)) {
+      const next = selectedModes.filter((m) => m !== id);
+      onChangeModes(next.length > 0 ? next : allModeIds);
+    } else {
+      onChangeModes([...selectedModes, id]);
+    }
+  };
+
+  const isSameSet = (a: readonly ModeId[], b: readonly ModeId[]) =>
+    a.length === b.length && b.every((x) => a.includes(x));
+
+  return (
+    <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3.5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        {/* 期間指定 */}
+        {showDateRange && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
+              <Calendar className="h-3.5 w-3.5" />
+              期間
+            </span>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                { label: '全期間', f: '', t: '' },
+                { label: '直近7日', f: daysAgoJst(6), t: today },
+                { label: '直近30日', f: daysAgoJst(29), t: today },
+                { label: '直近90日', f: daysAgoJst(89), t: today },
+                { label: '今月', f: thisMonthStart, t: today },
+              ].map((preset) => {
+                const active = from === preset.f && to === preset.t;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => onChangeRange(preset.f, preset.t)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      active
+                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+
+              {milestones.length > 0 && (
+                <select
+                  aria-label="マイルストーン以降を選択"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      onChangeRange(e.target.value, today);
+                    }
+                  }}
+                  className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-amber-300 focus:border-amber-500 focus:outline-none"
+                >
+                  <option value="">マイルストーン以降...</option>
+                  {milestones.map((m) => (
+                    <option key={m.id} value={m.dateJst}>
+                      {m.dateJst} {m.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={from}
+                onChange={(e) => onChangeRange(e.target.value, to)}
+                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+              />
+              <span className="text-xs text-slate-500">〜</span>
+              <input
+                type="date"
+                value={to}
+                onChange={(e) => onChangeRange(from, e.target.value)}
+                className="rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* モードフィルタ */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
+            <Filter className="h-3.5 w-3.5" />
+            卓
+          </span>
+
+          <button
+            type="button"
+            onClick={() => onChangeModes(allModeIds)}
+            className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+              isSameSet(selectedModes, allModeIds)
+                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            全卓
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeModes(eastModeIds)}
+            className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+              isSameSet(selectedModes, eastModeIds)
+                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            東風
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeModes(southModeIds)}
+            className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+              isSameSet(selectedModes, southModeIds)
+                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            半荘
+          </button>
+
+          <span className="mx-1 h-4 w-px bg-slate-800" />
+
+          {modeDefs.map((mode) => {
+            const active = selectedModes.includes(mode.id);
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => toggleMode(mode.id)}
+                title={mode.label}
+                className={`rounded-md px-2 py-1 text-xs font-medium transition ${
+                  active
+                    ? 'bg-slate-700 text-slate-100 ring-1 ring-slate-600'
+                    : 'bg-slate-950 text-slate-500 hover:text-slate-300'
+                }`}
+              >
+                {mode.shortLabel}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
