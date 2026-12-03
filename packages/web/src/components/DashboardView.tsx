@@ -909,12 +909,6 @@ export function DashboardView({
 
         {/* 着順分布 横向き棒グラフ */}
         <div className="mt-4 rounded-lg border border-slate-800/80 bg-[#0d1117] p-3.5">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-medium text-slate-300">着順分布</span>
-            <span className="text-[11px] text-slate-500 tabular-nums">
-              均等基準 {(100 / meta.playerCount).toFixed(1)}%
-            </span>
-          </div>
           {(() => {
             const counts = basic?.rankCounts ?? Array.from({ length: meta.playerCount }, () => 0);
             const rates = basic?.rankRates ?? Array.from({ length: meta.playerCount }, () => null);
@@ -924,38 +918,64 @@ export function DashboardView({
             const evenLeft = (evenPct / scaleMax) * 100;
 
             return (
-              <div className="space-y-2">
-                {counts.map((cnt, idx) => {
-                  const rate = rates[idx] ?? null;
-                  const pct = rate !== null ? rate * 100 : 0;
-                  const barWidth = scaleMax > 0 ? Math.min(100, (pct / scaleMax) * 100) : 0;
-                  return (
-                    <div key={idx} className="grid grid-cols-[44px_1fr_112px] items-center gap-3">
-                      <span
-                        className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
-                      >
-                        {idx + 1}位
-                      </span>
-                      <div className="relative h-5 w-full overflow-hidden rounded bg-slate-900/90">
-                        <div
-                          className="absolute inset-y-0 z-10 border-l border-dashed border-slate-500/50"
-                          style={{ left: `${evenLeft}%` }}
-                          title={`均等基準 ${evenPct.toFixed(1)}%`}
-                        />
-                        <div
-                          style={{ width: `${barWidth}%`, backgroundColor: rankColors[idx] }}
-                          title={`${idx + 1}位: ${pct.toFixed(2)}% (${cnt}戦)`}
-                          className="h-full rounded-r transition-all duration-300"
-                        />
-                      </div>
-                      <div className="text-right text-xs tabular-nums">
-                        <span className="font-semibold text-slate-100">{formatPercent(rate)}</span>
-                        <span className="ml-1.5 text-[11px] text-slate-400">({cnt})</span>
-                      </div>
+              <>
+                <div className="mb-2.5 grid grid-cols-[44px_1fr_112px] items-center gap-3 text-xs">
+                  <span className="whitespace-nowrap font-medium text-slate-300">着順分布</span>
+                  <div className="relative h-5">
+                    <div
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-800/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-600/80 tabular-nums"
+                      style={{ left: `${evenLeft}%` }}
+                    >
+                      {evenPct.toFixed(1)}%
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                  <span className="text-right text-[11px] text-slate-500 tabular-nums">
+                    均等基準 {evenPct.toFixed(1)}%
+                  </span>
+                </div>
+
+                <div className="relative">
+                  {/* 均等基準の連続ガイドライン（全着順バーを貫通） */}
+                  <div className="pointer-events-none absolute inset-0 grid grid-cols-[44px_1fr_112px] gap-3">
+                    <div />
+                    <div className="relative">
+                      <div
+                        className="absolute inset-y-0 z-10 border-l-2 border-dashed border-slate-100/80 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]"
+                        style={{ left: `${evenLeft}%` }}
+                      />
+                    </div>
+                    <div />
+                  </div>
+
+                  <div className="space-y-2">
+                    {counts.map((cnt, idx) => {
+                      const rate = rates[idx] ?? null;
+                      const pct = rate !== null ? rate * 100 : 0;
+                      const barWidth = scaleMax > 0 ? Math.min(100, (pct / scaleMax) * 100) : 0;
+                      return (
+                        <div key={idx} className="grid grid-cols-[44px_1fr_112px] items-center gap-3">
+                          <span
+                            className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
+                          >
+                            {idx + 1}位
+                          </span>
+                          <div className="relative h-5 w-full overflow-hidden rounded bg-slate-900/90">
+                            <div
+                              style={{ width: `${barWidth}%`, backgroundColor: rankColors[idx] }}
+                              title={`${idx + 1}位: ${pct.toFixed(2)}% (${cnt}戦)`}
+                              className="h-full rounded-r transition-all duration-300"
+                            />
+                          </div>
+                          <div className="text-right text-xs tabular-nums">
+                            <span className="font-semibold text-slate-100">{formatPercent(rate)}</span>
+                            <span className="ml-1.5 text-[11px] text-slate-400">({cnt})</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
             );
           })()}
         </div>
