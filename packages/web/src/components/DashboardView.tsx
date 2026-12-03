@@ -477,11 +477,11 @@ export function DashboardView({
             lineStyle: { color, type: 'dashed', width: 1, opacity: 0.45 },
             label: {
               show: true,
-              position: 'insideStartTop',
+              position: 'start',
               formatter: `${lbl} (0pt)`,
               color,
               fontSize: 10,
-              distance: 4,
+              distance: 8,
             },
           });
         }
@@ -496,11 +496,11 @@ export function DashboardView({
               lineStyle: { color: '#64748b', type: 'dashed', width: 1, opacity: 0.45 },
               label: {
                 show: true,
-                position: 'insideStartBottom',
-                formatter: `${topLbl} 昇段ライン (${topSpec.maxPt.toLocaleString('ja-JP')}pt)`,
+                position: 'start',
+                formatter: `${topLbl} 昇段`,
                 color: '#94a3b8',
                 fontSize: 10,
-                distance: 4,
+                distance: 8,
               },
             });
           }
@@ -579,7 +579,7 @@ export function DashboardView({
             return lines.join('');
           },
         },
-        grid: { left: isRankProgress ? 16 : 52, right: 20, top: 36, bottom: 32 },
+        grid: { left: isRankProgress ? 88 : 52, right: 20, top: 36, bottom: 32 },
         xAxis: {
           type: 'category',
           data: xLabels,
