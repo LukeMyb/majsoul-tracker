@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
-import { formatLevelLabel, GAME_TYPE_META } from '@majsoul-tracker/shared';
+import { formatLevelLabel, GAME_TYPE_META, getLevelPtSpec } from '@majsoul-tracker/shared';
 import type {
   GameType,
   MatchesResponse,
@@ -32,10 +32,10 @@ interface DashboardViewProps {
 }
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
-type ChartMode = 'rank' | 'pt';
+type ChartMode = 'rank' | 'pt' | 'rankProgress';
 
 const parseMaWindow = createEnumParser(['ma20', 'ma50', 'ma100'] as const);
-const parseChartMode = createEnumParser(['rank', 'pt'] as const);
+const parseChartMode = createEnumParser(['rank', 'pt', 'rankProgress'] as const);
 
 interface RankMilestoneEvent {
   readonly idx: number;
@@ -47,7 +47,7 @@ interface RankMilestoneEvent {
   readonly toLabel: string;
   readonly isPromotion: boolean;
   readonly cumulativeGradingScore: number;
-  readonly adjustedCumulativeGradingScore: number;
+  readonly rankProgressPt: number | null;
 }
 
 const DEFAULT_PT_LINE_COLOR = '#38bdf8';
@@ -187,11 +187,6 @@ export function DashboardView({
     true,
     parseBoolean,
   );
-  const [adjustForRankReset, setAdjustForRankReset] = usePersistedState<boolean>(
-    'dashboard.adjustForRankReset',
-    true,
-    parseBoolean,
-  );
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
@@ -216,7 +211,7 @@ export function DashboardView({
           toLabel,
           isPromotion: p.level > prevLevel,
           cumulativeGradingScore: p.cumulativeGradingScore,
-          adjustedCumulativeGradingScore: p.adjustedCumulativeGradingScore,
+          rankProgressPt: p.rankProgressPt,
         });
       }
       prevLevel = p.level;
@@ -265,7 +260,8 @@ export function DashboardView({
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);
 
-    if (chartMode === 'pt') {
+    if (chartMode === 'pt' || chartMode === 'rankProgress') {
+      const isRankProgress = chartMode === 'rankProgress';
       const rankEventByIdx = new Map<number, RankMilestoneEvent>();
       for (const ev of rankMilestones) {
         rankEventByIdx.set(ev.idx, ev);
@@ -315,24 +311,88 @@ export function DashboardView({
         : [];
 
       const rankMilestonePoints = showRankMilestones
-        ? rankMilestones.map((ev) => ({
-            name: `${ev.isPromotion ? '昇段' : '降段'}: ${ev.fromLabel} → ${ev.toLabel}`,
-            coord: [
-              ev.idx,
-              adjustForRankReset ? ev.adjustedCumulativeGradingScore : ev.cumulativeGradingScore,
-            ],
-            symbol: 'circle',
-            symbolSize: 8,
-            itemStyle: {
-              color: ev.isPromotion ? '#10b981' : '#f43f5e',
-              borderColor: '#0d1117',
-              borderWidth: 1.5,
-            },
-            label: { show: false },
-          }))
+        ? rankMilestones
+            .map((ev) => {
+              const yVal = isRankProgress ? ev.rankProgressPt : ev.cumulativeGradingScore;
+              if (yVal === null) return null;
+              return {
+                name: `${ev.isPromotion ? '昇段' : '降段'}: ${ev.fromLabel} → ${ev.toLabel}`,
+                coord: [ev.idx, yVal],
+                symbol: 'circle',
+                symbolSize: 8,
+                itemStyle: {
+                  color: ev.isPromotion ? '#10b981' : '#f43f5e',
+                  borderColor: '#0d1117',
+                  borderWidth: 1.5,
+                },
+                label: { show: false },
+              };
+            })
+            .filter((v): v is NonNullable<typeof v> => v !== null)
         : [];
 
-      const ptSeriesName = adjustForRankReset ? '累積段位pt（昇降段補正）' : '累積段位pt（単純合算）';
+      // 段位推移モード用: 各段位の境界線とY軸レンジを構築
+      const rankBoundaryLines: Array<Record<string, unknown>> = [];
+      let rankYMin: number | undefined;
+      let rankYMax: number | undefined;
+
+      if (isRankProgress) {
+        const uniqueLevels = [
+          ...new Set(
+            series
+              .map((p) => p.level)
+              .filter((lv): lv is number => typeof lv === 'number' && lv > 0),
+          ),
+        ].sort((a, b) => a - b);
+
+        for (const lv of uniqueLevels) {
+          const spec = getLevelPtSpec(lv);
+          const lbl = formatLevelLabel(lv);
+          if (!spec || !lbl) continue;
+          const color = getLevelColor(lv);
+          if (rankYMin === undefined || spec.stackedBasePt < rankYMin) {
+            rankYMin = spec.stackedBasePt;
+          }
+          const topPt = spec.stackedBasePt + spec.maxPt;
+          if (rankYMax === undefined || topPt > rankYMax) {
+            rankYMax = topPt;
+          }
+          rankBoundaryLines.push({
+            yAxis: spec.stackedBasePt,
+            lineStyle: { color, type: 'dashed', width: 1, opacity: 0.45 },
+            label: {
+              show: true,
+              position: 'insideStartTop',
+              formatter: `${lbl} (0pt)`,
+              color,
+              fontSize: 10,
+              distance: 4,
+            },
+          });
+        }
+
+        const topLv = uniqueLevels[uniqueLevels.length - 1];
+        if (topLv !== undefined) {
+          const topSpec = getLevelPtSpec(topLv);
+          const topLbl = formatLevelLabel(topLv);
+          if (topSpec && topLbl) {
+            rankBoundaryLines.push({
+              yAxis: topSpec.stackedBasePt + topSpec.maxPt,
+              lineStyle: { color: '#64748b', type: 'dashed', width: 1, opacity: 0.45 },
+              label: {
+                show: true,
+                position: 'insideStartBottom',
+                formatter: `${topLbl} 昇段ライン (${topSpec.maxPt.toLocaleString('ja-JP')}pt)`,
+                color: '#94a3b8',
+                fontSize: 10,
+                distance: 4,
+              },
+            });
+          }
+        }
+      }
+
+      const ptSeriesName = isRankProgress ? '段位推移' : '累積段位pt';
 
       return {
         backgroundColor: 'transparent',
@@ -349,10 +409,7 @@ export function DashboardView({
             const point = series[idx];
             if (!point) return '';
 
-            const cumValue = adjustForRankReset
-              ? point.adjustedCumulativeGradingScore
-              : point.cumulativeGradingScore;
-            const cumStr = formatSignedInteger(cumValue);
+            const cumStr = formatSignedInteger(point.cumulativeGradingScore);
             const deltaStr = formatSignedInteger(point.gradingScore);
             const levelLabel = formatLevelLabel(point.level);
             const levelColor = getLevelColor(point.level);
@@ -360,17 +417,37 @@ export function DashboardView({
 
             const lines = [
               `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
-              `<div>${ptSeriesName}: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
             ];
-            if (levelLabel) {
+
+            if (isRankProgress && levelLabel) {
               const inRankStr =
                 point.levelPt !== null && point.levelMaxPt !== null
-                  ? ` <span style="color:#94a3b8;">(${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt)</span>`
+                  ? ` <strong>${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt</strong>`
                   : '';
               lines.push(
-                `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr}</div>`,
+                `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr} <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
               );
+              if (point.levelPt !== null && point.levelMaxPt !== null) {
+                const remain = Math.max(0, point.levelMaxPt - point.levelPt);
+                lines.push(
+                  `<div style="color:#94a3b8;">昇段まであと ${remain.toLocaleString('ja-JP')} pt / 期間累積 ${cumStr} pt</div>`,
+                );
+              }
+            } else {
+              lines.push(
+                `<div>累積段位pt: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+              );
+              if (levelLabel) {
+                const inRankStr =
+                  point.levelPt !== null && point.levelMaxPt !== null
+                    ? ` <span style="color:#94a3b8;">(${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt)</span>`
+                    : '';
+                lines.push(
+                  `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr}</div>`,
+                );
+              }
             }
+
             if (rankEvent) {
               const color = rankEvent.isPromotion ? '#6ee7b7' : '#fda4af';
               const badge = rankEvent.isPromotion ? '↑ 昇段' : '↓ 降段';
@@ -381,18 +458,27 @@ export function DashboardView({
             return lines.join('');
           },
         },
-        grid: { left: 52, right: 20, top: 36, bottom: 32 },
+        grid: { left: isRankProgress ? 16 : 52, right: 20, top: 36, bottom: 32 },
         xAxis: {
           type: 'category',
           data: xLabels,
           axisLine: { lineStyle: { color: '#334155' } },
           axisLabel: { color: '#94a3b8', fontSize: 11 },
         },
-        yAxis: {
-          type: 'value',
-          axisLabel: { color: '#94a3b8', fontSize: 11 },
-          splitLine: { lineStyle: { color: '#1e293b' } },
-        },
+        yAxis: isRankProgress
+          ? {
+              type: 'value',
+              min: rankYMin,
+              max: rankYMax,
+              axisLabel: { show: false },
+              axisTick: { show: false },
+              splitLine: { lineStyle: { color: '#1e293b' } },
+            }
+          : {
+              type: 'value',
+              axisLabel: { color: '#94a3b8', fontSize: 11 },
+              splitLine: { lineStyle: { color: '#1e293b' } },
+            },
         ...(rankColorPieces.length > 0
           ? {
               visualMap: {
@@ -410,7 +496,7 @@ export function DashboardView({
             name: ptSeriesName,
             type: 'line',
             data: series.map((p) =>
-              adjustForRankReset ? p.adjustedCumulativeGradingScore : p.cumulativeGradingScore,
+              isRankProgress ? p.rankProgressPt : p.cumulativeGradingScore,
             ),
             smooth: false,
             showSymbol: series.length <= 60,
@@ -429,7 +515,15 @@ export function DashboardView({
             markLine: {
               symbol: ['none', 'none'],
               data: [
-                { yAxis: 0, lineStyle: { color: '#475569', type: 'dashed' }, label: { show: false } },
+                ...(isRankProgress
+                  ? rankBoundaryLines
+                  : [
+                      {
+                        yAxis: 0,
+                        lineStyle: { color: '#475569', type: 'dashed' },
+                        label: { show: false },
+                      },
+                    ]),
                 ...rankMilestoneLines,
                 ...milestoneLines,
               ],
@@ -558,7 +652,6 @@ export function DashboardView({
     rankMilestones,
     rankColorPieces,
     showRankMilestones,
-    adjustForRankReset,
     maWindow,
     chartMode,
     meta.playerCount,
@@ -575,18 +668,6 @@ export function DashboardView({
 
   const basic = overview?.basic;
   const extended = overview?.extended;
-  const lastSeriesPoint =
-    matches && matches.series.length > 0 ? matches.series[matches.series.length - 1] : null;
-  const rawTotalGradingScore = basic?.totalGradingScore ?? null;
-  const displayedGradingScore =
-    adjustForRankReset && lastSeriesPoint
-      ? lastSeriesPoint.adjustedCumulativeGradingScore
-      : rawTotalGradingScore;
-  const hasRankResetDiff =
-    adjustForRankReset &&
-    rawTotalGradingScore !== null &&
-    displayedGradingScore !== null &&
-    Math.round(displayedGradingScore) !== Math.round(rawTotalGradingScore);
   const isModeFiltered =
     overview !== null && overview.modeIds.length > 0 && overview.modeIds.length < meta.modeIds.length;
   const resolvedPeriodText =
@@ -645,22 +726,16 @@ export function DashboardView({
             <div className="text-[11px] text-slate-400">段位pt累計</div>
             <div
               className={`mt-1 text-xl font-bold tabular-nums ${
-                (displayedGradingScore ?? 0) > 0
+                (basic?.totalGradingScore ?? 0) > 0
                   ? 'text-emerald-400'
-                  : (displayedGradingScore ?? 0) < 0
+                  : (basic?.totalGradingScore ?? 0) < 0
                     ? 'text-rose-400'
                     : 'text-slate-100'
               }`}
             >
-              {formatSignedInteger(displayedGradingScore)}
+              {formatSignedInteger(basic?.totalGradingScore)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500">
-              {adjustForRankReset
-                ? hasRankResetDiff
-                  ? `pt（昇降段補正済 / 単純合算 ${formatSignedInteger(rawTotalGradingScore)}）`
-                  : 'pt（昇降段補正ON）'
-                : 'pt（単純合算）'}
-            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">pt</div>
           </div>
 
           <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
@@ -767,7 +842,11 @@ export function DashboardView({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold text-slate-200">
-              {chartMode === 'rank' ? '順位推移・移動平均' : '累積段位pt推移'}
+              {chartMode === 'rank'
+                ? '順位推移・移動平均'
+                : chartMode === 'pt'
+                  ? '累積段位pt推移'
+                  : '段位推移'}
             </h2>
             <div className="inline-flex rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
               <button
@@ -787,6 +866,15 @@ export function DashboardView({
                 }`}
               >
                 累積pt
+              </button>
+              <button
+                type="button"
+                onClick={() => setChartMode('rankProgress')}
+                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                  chartMode === 'rankProgress' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
+                }`}
+              >
+                段位推移
               </button>
             </div>
           </div>
@@ -840,18 +928,6 @@ export function DashboardView({
               )}
               <button
                 type="button"
-                onClick={() => setAdjustForRankReset((v) => !v)}
-                title="昇段・降段時の段位初期ptリセットを考慮して累積ptを算出します"
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  adjustForRankReset
-                    ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                昇降段補正
-              </button>
-              <button
-                type="button"
                 onClick={() => setShowRankMilestones((v) => !v)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   showRankMilestones
@@ -865,11 +941,13 @@ export function DashboardView({
           )}
         </div>
 
-        {chartMode === 'pt' && isModeFiltered && (matches?.series.length ?? 0) > 0 && (
-          <p className="mb-2 text-[11px] text-slate-400">
-            ※ 選択中の卓のみ集計しています。除外した卓での対局を挟んで昇降段した場合、段位表示が飛び石になることがあります。
-          </p>
-        )}
+        {(chartMode === 'pt' || chartMode === 'rankProgress') &&
+          isModeFiltered &&
+          (matches?.series.length ?? 0) > 0 && (
+            <p className="mb-2 text-[11px] text-slate-400">
+              ※ 選択中の卓のみ集計しています。除外した卓での対局を挟んで昇降段した場合、段位表示が飛び石になることがあります。
+            </p>
+          )}
 
         {(matches?.series.length ?? 0) === 0 ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">

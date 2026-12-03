@@ -110,6 +110,7 @@ export interface MatchSeriesPoint {
   readonly level: number | null;
   readonly levelPt: number | null;
   readonly levelMaxPt: number | null;
+  readonly rankProgressPt: number | null;
   readonly ma20: number | null;
   readonly ma50: number | null;
   readonly ma100: number | null;

@@ -218,6 +218,7 @@ describe('server REST API', () => {
     expect(body.series[1]?.level).toBe(20402);
     expect(body.series[1]?.levelPt).toBe(1410);
     expect(body.series[1]?.levelMaxPt).toBe(3200);
+    expect(body.series[1]?.rankProgressPt).toBe(11510);
     expect(body.series[1]?.adjustedCumulativeGradingScore).toBe(-10);
   });
 

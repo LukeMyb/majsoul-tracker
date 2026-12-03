@@ -356,6 +356,7 @@ function buildMatchSeries(
 
     let levelPt: number | null = null;
     let levelMaxPt: number | null = null;
+    let rankProgressPt: number | null = null;
 
     if (level !== null && spec) {
       const levelChanged = prevLevel !== null && level !== prevLevel;
@@ -373,6 +374,7 @@ function buildMatchSeries(
       adjustedCumulative += effectiveDelta;
       levelPt = Math.round(clampedPt);
       levelMaxPt = spec.maxPt;
+      rankProgressPt = spec.stackedBasePt + levelPt;
       prevLevel = level;
     } else {
       adjustedCumulative += m.gradingScore;
@@ -394,6 +396,7 @@ function buildMatchSeries(
       level,
       levelPt,
       levelMaxPt,
+      rankProgressPt,
       ma20: i + 1 >= 20 ? rankSum20 / 20 : null,
       ma50: i + 1 >= 50 ? rankSum50 / 50 : null,
       ma100: i + 1 >= 100 ? rankSum100 / 100 : null,

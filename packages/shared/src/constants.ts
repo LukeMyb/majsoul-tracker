@@ -122,24 +122,26 @@ export interface LevelPtSpec {
   readonly maxPt: number;
   /** 昇段ラインが次段位の初期ptと連続するように定めた通算オフセット */
   readonly originPt: number;
+  /** 各段位の 0〜maxPt を単純に積み上げた段位推移用ベースオフセット */
+  readonly stackedBasePt: number;
 }
 
 const LEVEL_PT_SPECS: Readonly<Record<number, LevelPtSpec>> = {
-  101: { initPt: 0, maxPt: 20, originPt: 0 },
-  102: { initPt: 0, maxPt: 80, originPt: 20 },
-  103: { initPt: 0, maxPt: 200, originPt: 100 },
-  201: { initPt: 300, maxPt: 600, originPt: 0 },
-  202: { initPt: 400, maxPt: 800, originPt: 200 },
-  203: { initPt: 500, maxPt: 1000, originPt: 500 },
-  301: { initPt: 600, maxPt: 1200, originPt: 900 },
-  302: { initPt: 700, maxPt: 1400, originPt: 1400 },
-  303: { initPt: 1000, maxPt: 2000, originPt: 1800 },
-  401: { initPt: 1400, maxPt: 2800, originPt: 2400 },
-  402: { initPt: 1600, maxPt: 3200, originPt: 3600 },
-  403: { initPt: 1800, maxPt: 3600, originPt: 5000 },
-  501: { initPt: 2000, maxPt: 4000, originPt: 6600 },
-  502: { initPt: 3000, maxPt: 6000, originPt: 7600 },
-  503: { initPt: 4500, maxPt: 9000, originPt: 9100 },
+  101: { initPt: 0, maxPt: 20, originPt: 0, stackedBasePt: 0 },
+  102: { initPt: 0, maxPt: 80, originPt: 20, stackedBasePt: 20 },
+  103: { initPt: 0, maxPt: 200, originPt: 100, stackedBasePt: 100 },
+  201: { initPt: 300, maxPt: 600, originPt: 0, stackedBasePt: 300 },
+  202: { initPt: 400, maxPt: 800, originPt: 200, stackedBasePt: 900 },
+  203: { initPt: 500, maxPt: 1000, originPt: 500, stackedBasePt: 1700 },
+  301: { initPt: 600, maxPt: 1200, originPt: 900, stackedBasePt: 2700 },
+  302: { initPt: 700, maxPt: 1400, originPt: 1400, stackedBasePt: 3900 },
+  303: { initPt: 1000, maxPt: 2000, originPt: 1800, stackedBasePt: 5300 },
+  401: { initPt: 1400, maxPt: 2800, originPt: 2400, stackedBasePt: 7300 },
+  402: { initPt: 1600, maxPt: 3200, originPt: 3600, stackedBasePt: 10100 },
+  403: { initPt: 1800, maxPt: 3600, originPt: 5000, stackedBasePt: 13300 },
+  501: { initPt: 2000, maxPt: 4000, originPt: 6600, stackedBasePt: 16900 },
+  502: { initPt: 3000, maxPt: 6000, originPt: 7600, stackedBasePt: 20900 },
+  503: { initPt: 4500, maxPt: 9000, originPt: 9100, stackedBasePt: 26900 },
 };
 
 /**
@@ -162,6 +164,7 @@ export function getLevelPtSpec(level: number | null | undefined): LevelPtSpec | 
       initPt: 1000,
       maxPt: 2000,
       originPt: 17100 + lvIndex * 1000,
+      stackedBasePt: 35900 + lvIndex * 2000,
     };
   }
   return null;
