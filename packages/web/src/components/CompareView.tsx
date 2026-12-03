@@ -1,0 +1,379 @@
+import { useEffect, useState } from 'react';
+import { ArrowRight, Flag } from 'lucide-react';
+import { daysAgoJst, GAME_TYPE_META, todayJst } from '@majsoul-tracker/shared';
+import type {
+  CompareResponse,
+  GameType,
+  Milestone,
+  ModeId,
+} from '@majsoul-tracker/shared';
+import { fetchCompare } from '../lib/api.js';
+import {
+  formatDecimal,
+  formatInteger,
+  formatPercent,
+  formatSignedDecimal,
+  formatSignedInteger,
+  formatSignedPercent,
+} from '../lib/format.js';
+import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
+import type { BetterDirection, MetricFormat } from '../lib/statsCatalog.js';
+
+interface CompareViewProps {
+  readonly gameType: GameType;
+  readonly selectedModes: readonly ModeId[];
+  readonly milestones: readonly Milestone[];
+  readonly minDate: string | null;
+  readonly maxDate: string | null;
+}
+
+function addDaysJst(dateStr: string, deltaDays: number): string {
+  const parts = dateStr.split('-');
+  const d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatVal(val: number | null, fmt: MetricFormat): string {
+  switch (fmt) {
+    case 'percent':
+      return formatPercent(val);
+    case 'integer':
+      return formatInteger(val);
+    case 'signedInteger':
+      return formatSignedInteger(val);
+    case 'decimal2':
+      return formatDecimal(val, 2);
+    case 'count':
+      return formatInteger(val);
+  }
+}
+
+function formatDiffVal(diff: number | null, fmt: MetricFormat): string {
+  switch (fmt) {
+    case 'percent':
+      return formatSignedPercent(diff);
+    case 'integer':
+    case 'signedInteger':
+    case 'count':
+      return formatSignedInteger(diff);
+    case 'decimal2':
+      return formatSignedDecimal(diff, 2);
+  }
+}
+
+function getDiffColorClass(diff: number | null, better: BetterDirection): string {
+  if (diff === null || Math.abs(diff) < 1e-9 || better === 'neutral') {
+    return 'text-slate-400';
+  }
+  const improved = better === 'higher' ? diff > 0 : diff < 0;
+  return improved ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold';
+}
+
+export function CompareView({
+  gameType,
+  selectedModes,
+  milestones,
+  minDate,
+  maxDate,
+}: CompareViewProps) {
+  const today = maxDate ?? todayJst();
+  const [fromA, setFromA] = useState<string>(() => minDate ?? daysAgoJst(59));
+  const [toA, setToA] = useState<string>(() => daysAgoJst(15));
+  const [fromB, setFromB] = useState<string>(() => daysAgoJst(14));
+  const [toB, setToB] = useState<string>(() => today);
+
+  const [data, setData] = useState<CompareResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCompare({
+      gameType,
+      fromA,
+      toA,
+      fromB,
+      toB,
+      modeIds: selectedModes,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setData(res);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameType, fromA, toA, fromB, toB, selectedModes]);
+
+  const applyMilestoneSplit = (dateJst: string) => {
+    setFromA(minDate ?? '');
+    setToA(addDaysJst(dateJst, -1));
+    setFromB(dateJst);
+    setToB(maxDate ?? todayJst());
+  };
+
+  const meta = GAME_TYPE_META[gameType];
+  const basicA = data?.periodA.overview.basic;
+  const basicB = data?.periodB.overview.basic;
+  const basicDiff = data?.diff.basic;
+  const extA = data?.periodA.overview.extended;
+  const extB = data?.periodB.overview.extended;
+  const extDiff = data?.diff.extended;
+
+  const basicRows: Array<{
+    label: string;
+    a: string;
+    b: string;
+    diffText: string;
+    diffColor: string;
+  }> = [
+    {
+      label: '対局数',
+      a: formatInteger(basicA?.matchCount),
+      b: formatInteger(basicB?.matchCount),
+      diffText: formatSignedInteger(basicDiff?.matchCount),
+      diffColor: 'text-slate-400',
+    },
+    {
+      label: '平均順位',
+      a: formatDecimal(basicA?.avgRank, 3),
+      b: formatDecimal(basicB?.avgRank, 3),
+      diffText: formatSignedDecimal(basicDiff?.avgRank ?? null, 3),
+      diffColor: getDiffColorClass(basicDiff?.avgRank ?? null, 'lower'),
+    },
+    {
+      label: '段位pt累計',
+      a: formatSignedInteger(basicA?.totalGradingScore),
+      b: formatSignedInteger(basicB?.totalGradingScore),
+      diffText: formatSignedInteger(basicDiff?.totalGradingScore),
+      diffColor: getDiffColorClass(basicDiff?.totalGradingScore ?? null, 'higher'),
+    },
+    {
+      label: 'トップ率 (1位)',
+      a: formatPercent(basicA?.topRate),
+      b: formatPercent(basicB?.topRate),
+      diffText: formatSignedPercent(basicDiff?.topRate),
+      diffColor: getDiffColorClass(basicDiff?.topRate ?? null, 'higher'),
+    },
+    {
+      label: '連対率 (1-2位)',
+      a: formatPercent(basicA?.rentaiRate),
+      b: formatPercent(basicB?.rentaiRate),
+      diffText: formatSignedPercent(basicDiff?.rentaiRate),
+      diffColor: getDiffColorClass(basicDiff?.rentaiRate ?? null, 'higher'),
+    },
+    ...(meta.playerCount === 4
+      ? [
+          {
+            label: 'ラス回避率',
+            a: formatPercent(basicA?.lastAvoidRate),
+            b: formatPercent(basicB?.lastAvoidRate),
+            diffText: formatSignedPercent(basicDiff?.lastAvoidRate),
+            diffColor: getDiffColorClass(basicDiff?.lastAvoidRate ?? null, 'higher'),
+          },
+        ]
+      : []),
+    {
+      label: '飛び率',
+      a: formatPercent(basicA?.bustRate),
+      b: formatPercent(basicB?.bustRate),
+      diffText: formatSignedPercent(basicDiff?.bustRate),
+      diffColor: getDiffColorClass(basicDiff?.bustRate ?? null, 'lower'),
+    },
+    {
+      label: '平均素点',
+      a: formatInteger(basicA?.avgScore),
+      b: formatInteger(basicB?.avgScore),
+      diffText: formatSignedInteger(basicDiff?.avgScore),
+      diffColor: getDiffColorClass(basicDiff?.avgScore ?? null, 'higher'),
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* 期間A / 期間B セレクタ */}
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-200">
+            期間比較（Before / After）— {meta.label}
+          </h2>
+
+          {milestones.length > 0 && (
+            <div className="flex items-center gap-2">
+              <Flag className="h-3.5 w-3.5 text-amber-400" />
+              <select
+                aria-label="マイルストーン前後で比較"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) applyMilestoneSplit(e.target.value);
+                }}
+                className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none"
+              >
+                <option value="">マイルストーン前後で自動設定...</option>
+                {milestones.map((m) => (
+                  <option key={m.id} value={m.dateJst}>
+                    {m.dateJst}「{m.title}」の前後を比較
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
+          <div className="rounded-lg border border-slate-800 bg-[#0d1117] p-3">
+            <div className="mb-2 text-xs font-semibold text-slate-300">
+              期間 A（Before）
+              <span className="ml-2 font-normal text-slate-500 tabular-nums">
+                {basicA?.matchCount ?? 0}戦 / {extA?.roundCount ?? 0}局
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={fromA}
+                onChange={(e) => setFromA(e.target.value)}
+                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
+              />
+              <span className="text-xs text-slate-500">〜</span>
+              <input
+                type="date"
+                value={toA}
+                onChange={(e) => setToA(e.target.value)}
+                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-center">
+            <ArrowRight className="h-5 w-5 rotate-90 text-slate-500 md:rotate-0" />
+          </div>
+
+          <div className="rounded-lg border border-emerald-500/30 bg-[#0d1117] p-3">
+            <div className="mb-2 text-xs font-semibold text-emerald-300">
+              期間 B（After）
+              <span className="ml-2 font-normal text-slate-400 tabular-nums">
+                {basicB?.matchCount ?? 0}戦 / {extB?.roundCount ?? 0}局
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={fromB}
+                onChange={(e) => setFromB(e.target.value)}
+                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+              />
+              <span className="text-xs text-slate-500">〜</span>
+              <input
+                type="date"
+                value={toB}
+                onChange={(e) => setToB(e.target.value)}
+                className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {error && (
+        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200">
+          エラー: {error}
+        </div>
+      )}
+
+      {loading && !data ? (
+        <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
+          比較データを計算中...
+        </div>
+      ) : (
+        <>
+          {/* 基本戦績比較テーブル */}
+          <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+            <h3 className="mb-3 text-sm font-semibold text-slate-200">基本戦績の比較</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="border-b border-slate-800 text-slate-400">
+                  <tr>
+                    <th className="py-2 text-left font-medium">指標</th>
+                    <th className="py-2 text-right font-medium">期間 A (Before)</th>
+                    <th className="py-2 text-right font-medium">期間 B (After)</th>
+                    <th className="py-2 text-right font-medium">差分 (B - A)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60 tabular-nums">
+                  {basicRows.map((row) => (
+                    <tr key={row.label} className="hover:bg-slate-800/30">
+                      <td className="py-2 text-slate-300">{row.label}</td>
+                      <td className="py-2 text-right text-slate-300">{row.a}</td>
+                      <td className="py-2 text-right font-medium text-slate-100">{row.b}</td>
+                      <td className={`py-2 text-right ${row.diffColor}`}>{row.diffText}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* 詳細スタッツ比較グリッド */}
+          <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {EXTENDED_STAT_CATEGORIES.map((category) => (
+              <div
+                key={category.id}
+                className="rounded-xl border border-slate-800 bg-[#161b22] p-4"
+              >
+                <h3 className="mb-3 border-b border-slate-800 pb-2 text-xs font-semibold text-slate-300">
+                  {category.title}
+                </h3>
+                <table className="w-full text-xs">
+                  <thead className="text-[11px] text-slate-500">
+                    <tr>
+                      <th className="pb-1.5 text-left font-normal">指標</th>
+                      <th className="pb-1.5 text-right font-normal">A</th>
+                      <th className="pb-1.5 text-right font-normal">B</th>
+                      <th className="pb-1.5 text-right font-normal">差分</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/50 tabular-nums">
+                    {category.items.map((item) => {
+                      const valA = extA ? extA[item.key] : null;
+                      const valB = extB ? extB[item.key] : null;
+                      const diff = extDiff ? extDiff[item.key] : null;
+                      return (
+                        <tr key={item.key} className="hover:bg-slate-800/30">
+                          <td className="py-1.5 text-slate-400">{item.label}</td>
+                          <td className="py-1.5 text-right text-slate-300">
+                            {formatVal(valA, item.format)}
+                          </td>
+                          <td className="py-1.5 text-right font-medium text-slate-100">
+                            {formatVal(valB, item.format)}
+                          </td>
+                          <td
+                            className={`py-1.5 text-right ${getDiffColorClass(diff, item.better)}`}
+                          >
+                            {formatDiffVal(diff, item.format)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

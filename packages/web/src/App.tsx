@@ -17,11 +17,13 @@ import {
   fetchSyncStatus,
   runManualSync,
 } from './lib/api.js';
+import { CompareView } from './components/CompareView.js';
 import { DashboardView } from './components/DashboardView.js';
 import { GlobalFilters } from './components/GlobalFilters.js';
 import { Header } from './components/Header.js';
 import type { ActiveTab } from './components/Header.js';
 import { MilestoneDrawer } from './components/MilestoneDrawer.js';
+import { TrendsView } from './components/TrendsView.js';
 
 const PAGE_LIMIT = 50;
 
@@ -223,15 +225,23 @@ export default function App() {
         )}
 
         {activeTab === 'compare' && (
-          <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
-            期間比較（Before / After）画面は次のステップ（Phase 4-2）で実装予定です。
-          </div>
+          <CompareView
+            gameType={gameType}
+            selectedModes={selectedModes}
+            milestones={milestones}
+            minDate={config?.dateRanges[gameType].minDate ?? null}
+            maxDate={config?.dateRanges[gameType].maxDate ?? null}
+          />
         )}
 
         {activeTab === 'trends' && (
-          <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
-            時系列トレンド画面は次のステップ（Phase 4-2）で実装予定です。
-          </div>
+          <TrendsView
+            gameType={gameType}
+            from={from}
+            to={to}
+            selectedModes={selectedModes}
+            milestones={milestones}
+          />
         )}
       </main>
 

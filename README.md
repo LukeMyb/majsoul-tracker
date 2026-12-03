@@ -1,0 +1,162 @@
+# majsoul-tracker
+
+雀魂牌譜屋（`amae-koromo`）API から自分の四人麻雀（四麻）・三人麻雀（三麻）の段位戦データを対局別・日別にローカル SQLite へ保存し、任意の期間での戦績分析・期間比較（Before / After）・時系列トレンド分析を行える個人用ローカル Web アプリケーションです。
+
+> **注意**: 雀魂本体サーバーには一切アクセスせず、牌譜屋 API のみを使用します。リクエストはすべて直列実行＋ウェイト（既定 `1500ms`）を挟み、更新がある日のみ差分取得します。
+
+---
+
+## 主な機能
+
+* **四麻（`pl4`）・三麻（`pl3`）完全分離管理**：金の間・玉の間・王座の間／東風・半荘の計12モード対応
+* **ローカル SQLite 保存（`data/majsoul.db`）**：生 JSON 保存、JST（UTC+9）基準の日別集計、レジューム対応一括取得、差分自動更新
+* **ダッシュボード（牌譜屋風ダーク UI）**：基本戦績サマリー、着順分布ゲージ（3色/4色）、順位推移・20/50/100戦移動平均・累積段位ptグラフ、加重平均復元の詳細スタッツ、牌譜リンク付き対局履歴
+* **マイルストーン管理**：「打ち方を変えた日」のメモ登録・編集・削除、グラフ縦線オーバーレイ、期間フィルタ連携
+* **期間比較（Before / After）**：任意2期間またはマイルストーン前後での全指標横並び比較・改善/悪化色分け
+* **時系列トレンド**：日次・週次・月次での平均順位・和了率・放銃率・立直率・副露率・平均打点等の推移グラフ
+
+---
+
+## セットアップ手順
+
+### 1. 依存パッケージのインストール
+
+```bash
+pnpm install
+```
+
+### 2. 環境変数ファイル（`.env`）の作成
+
+`.env.example` をコピーして `.env` を作成し、ご自身の設定を記入します（`.env` は `.gitignore` で除外されています）。
+
+```powershell
+# PowerShell
+Copy-Item .env.example .env
+```
+
+```dotenv
+AMAE_API_BASE_URL=https://5-data.amae-koromo.com/api/v2
+PLAYER_ID=あなたの牌譜屋プレイヤーID（数値）
+ENABLED_GAME_TYPES=pl3,pl4
+DEFAULT_GAME_TYPE=pl3
+AMAE_API_KEY=取得したBearerトークン
+REQUEST_INTERVAL_MS=1500
+DB_PATH=./data/majsoul.db
+SERVER_PORT=8812
+WEB_PORT=3812
+```
+
+### 3. API 疎通確認
+
+```bash
+pnpm collector:probe
+```
+
+### 4. 初回データ取得（過去データ一括取得）
+
+```bash
+# 例: 2026-01-01 以降の全有効ルールを取得
+pnpm collector:backfill -- --from 2026-01-01
+
+# 全期間を取得する場合
+pnpm collector:backfill
+
+# ルール指定や強制再取得
+pnpm collector:backfill -- --game-type pl3 --from 2026-06-01
+pnpm collector:backfill -- --from 2026-11-01 --force
+```
+
+※途中で終了した場合や HTTP 429 が発生した場合でも、取得済みの日別スタッツはスキップされるため、同じコマンドを再実行すれば続きから再開できます。
+
+### 5. Web アプリの起動
+
+```bash
+pnpm dev
+```
+
+* Web UI: `http://localhost:3812`
+* ローカル API サーバー: `http://127.0.0.1:8812`
+
+---
+
+## 日次差分更新コマンド
+
+```bash
+pnpm collector:sync
+```
+
+* 新規対局が 0 件の場合は `player_stats` 系 API を一切叩かずに即終了します。
+* Web UI 右上の「今すぐ同期」ボタンからも同じ差分同期を手動実行できます。
+
+---
+
+## OS 定期実行の設定手順（1日1回の自動同期）
+
+### Windows（タスクスケジューラ）
+
+1. 「タスク スケジューラ」を開き、**「基本タスクの作成」** をクリック
+2. 名前を `majsoul-tracker-sync` 等に設定し、トリガーを **「毎日」**（例：深夜 `04:00`）に設定
+3. 操作は **「プログラムの開始」** を選択し、以下を設定：
+   * **プログラム/スクリプト**: `powershell.exe`
+   * **引数の追加**: `-NoProfile -ExecutionPolicy Bypass -Command "pnpm collector:sync"`
+   * **開始（オプション）**: リポジトリのフルパス（例：`C:\src\personal\majsoul-tracker`）
+4. （任意）タスクのプロパティ →「設定」タブで「スケジュールされた時刻にタスクを開始できなかった場合、すぐにタスクを実行する」にチェック
+
+### Linux（cron）
+
+`crontab -e` で以下を追加（毎日 JST 04:00 実行の例）：
+
+```cron
+0 4 * * * cd /path/to/majsoul-tracker && /usr/local/bin/pnpm collector:sync >> /path/to/majsoul-tracker/logs/sync.log 2>&1
+```
+
+### macOS（launchd）
+
+`~/Library/LaunchAgents/com.local.majsoul-tracker.sync.plist` を作成：
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>com.local.majsoul-tracker.sync</string>
+    <key>WorkingDirectory</key>
+    <string>/path/to/majsoul-tracker</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/opt/homebrew/bin/pnpm</string>
+      <string>collector:sync</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+      <key>Hour</key>
+      <integer>4</integer>
+      <key>Minute</key>
+      <integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>/path/to/majsoul-tracker/logs/sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>/path/to/majsoul-tracker/logs/sync.err.log</string>
+  </dict>
+</plist>
+```
+
+登録コマンド：
+
+```bash
+mkdir -p /path/to/majsoul-tracker/logs
+launchctl load ~/Library/LaunchAgents/com.local.majsoul-tracker.sync.plist
+```
+
+---
+
+## 開発・検証コマンド
+
+```bash
+pnpm typecheck   # 全パッケージの TypeScript 型チェック
+pnpm lint        # 全パッケージの Oxlint チェック
+pnpm test        # Vitest 単体・統合テスト
+pnpm build       # フロントエンド本番ビルド
+```
