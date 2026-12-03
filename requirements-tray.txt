@@ -1,0 +1,4 @@
+pystray
+psutil
+Pillow
+python-dotenv

@@ -22,7 +22,9 @@ const mockConfig: AppConfig = {
   amaeApiKey: '',
   requestIntervalMs: 1500,
   dbPath: ':memory:',
+  serverHost: '127.0.0.1',
   serverPort: 8812,
+  webHost: '127.0.0.1',
   webPort: 3812,
 };
 

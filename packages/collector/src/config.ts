@@ -13,7 +13,9 @@ export interface AppConfig {
   readonly amaeApiKey: string;
   readonly requestIntervalMs: number;
   readonly dbPath: string;
+  readonly serverHost: string;
   readonly serverPort: number;
+  readonly webHost: string;
   readonly webPort: number;
 }
 
@@ -83,7 +85,9 @@ const rawEnvSchema = z.object({
   AMAE_API_KEY: z.string().trim().default(''),
   REQUEST_INTERVAL_MS: z.coerce.number().int().min(1000).default(1500),
   DB_PATH: z.string().trim().min(1).default('./data/majsoul.db'),
+  SERVER_HOST: z.string().trim().min(1).default('127.0.0.1'),
   SERVER_PORT: z.coerce.number().int().min(1).max(65535).default(8812),
+  WEB_HOST: z.string().trim().min(1).default('127.0.0.1'),
   WEB_PORT: z.coerce.number().int().min(1).max(65535).default(3812),
 });
 
@@ -99,7 +103,9 @@ export function loadConfig(): AppConfig {
     AMAE_API_KEY: process.env.AMAE_API_KEY ?? '',
     REQUEST_INTERVAL_MS: process.env.REQUEST_INTERVAL_MS || undefined,
     DB_PATH: process.env.DB_PATH || undefined,
+    SERVER_HOST: process.env.SERVER_HOST || undefined,
     SERVER_PORT: process.env.SERVER_PORT || undefined,
+    WEB_HOST: process.env.WEB_HOST || undefined,
     WEB_PORT: process.env.WEB_PORT || undefined,
   });
 
@@ -140,7 +146,9 @@ export function loadConfig(): AppConfig {
     amaeApiKey: data.AMAE_API_KEY,
     requestIntervalMs: data.REQUEST_INTERVAL_MS,
     dbPath: resolvedDbPath,
+    serverHost: data.SERVER_HOST,
     serverPort: data.SERVER_PORT,
+    webHost: data.WEB_HOST,
     webPort: data.WEB_PORT,
   };
 }

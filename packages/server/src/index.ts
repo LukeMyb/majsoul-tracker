@@ -23,11 +23,11 @@ const server = serve(
   {
     fetch: app.fetch,
     port: config.serverPort,
-    hostname: '127.0.0.1',
+    hostname: config.serverHost,
   },
   (info) => {
     console.log(
-      `[majsoul-tracker/server] Listening on http://127.0.0.1:${info.port} (DB: ${config.dbPath})`,
+      `[majsoul-tracker/server] Listening on http://${config.serverHost}:${info.port} (DB: ${config.dbPath})`,
     );
   },
 );
