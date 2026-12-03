@@ -142,6 +142,13 @@ function getRankColors(playerCount: 3 | 4): readonly string[] {
     : ['#10b981', '#38bdf8', '#f59e0b', '#f43f5e'];
 }
 
+function getRankPointBorderColor(rank: number, playerCount: 3 | 4): string {
+  if (rank === 1) return '#22c55e';
+  if (rank === playerCount) return '#ef4444';
+  if (playerCount === 4 && rank === 2) return '#38bdf8';
+  return '#94a3b8';
+}
+
 function getRankBadgeClass(rank: number, playerCount: 3 | 4): string {
   if (rank === 1) return 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40';
   if (rank === 2) return 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40';
@@ -410,6 +417,9 @@ export function DashboardView({
       const val = p[maWindow];
       return val !== null ? Number(val.toFixed(3)) : null;
     });
+    const pointSymbolSize =
+      series.length <= 50 ? 9 : series.length <= 100 ? 7.5 : series.length <= 200 ? 5.5 : 4;
+    const pointBorderWidth = series.length <= 100 ? 2.5 : 1.8;
 
     return {
       backgroundColor: 'transparent',
@@ -418,13 +428,34 @@ export function DashboardView({
         backgroundColor: '#161b22',
         borderColor: '#30363d',
         textStyle: { color: '#e6edf3', fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const idx = first?.dataIndex;
+          if (typeof idx !== 'number') return '';
+          const point = series[idx];
+          if (!point) return '';
+
+          const rankColor = getRankPointBorderColor(point.rank, meta.playerCount);
+          const maVal = maData[idx];
+          const lines = [
+            `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
+            `<div><span style="display:inline-block;width:8px;height:8px;border-radius:9999px;border:2px solid ${rankColor};background:#161b22;margin-right:6px;vertical-align:middle;"></span>対局順位: <strong style="color:${rankColor};">${point.rank}位</strong></div>`,
+          ];
+          if (maVal !== null && maVal !== undefined) {
+            lines.push(
+              `<div style="color:#94a3b8;"><span style="display:inline-block;width:10px;border-top:1.5px dashed rgba(148,163,184,0.7);margin-right:6px;vertical-align:middle;"></span>${maLabel}: <strong style="color:#cbd5e1;">${maVal.toFixed(3)}</strong></div>`,
+            );
+          }
+          return lines.join('');
+        },
       },
       legend: {
         top: 0,
         right: 12,
         textStyle: { color: '#94a3b8', fontSize: 11 },
       },
-      grid: { left: 42, right: 20, top: 36, bottom: 32 },
+      grid: { left: 42, right: 20, top: 28, bottom: 26 },
       xAxis: {
         type: 'category',
         data: xLabels,
@@ -442,27 +473,20 @@ export function DashboardView({
       },
       series: [
         {
-          name: '対局順位',
-          type: 'line',
-          data: series.map((p) => p.rank),
-          showSymbol: series.length <= 80,
-          symbolSize: 5,
-          lineStyle: { width: 1, color: 'rgba(148, 163, 184, 0.35)' },
-          itemStyle: { color: '#94a3b8' },
-        },
-        {
           name: maLabel,
           type: 'line',
+          z: 1,
           data: maData,
-          smooth: true,
+          smooth: false,
           showSymbol: false,
-          lineStyle: { width: 2.5, color: '#10b981' },
+          lineStyle: { width: 1.5, color: 'rgba(148, 163, 184, 0.38)', type: 'dashed' },
+          itemStyle: { color: 'rgba(148, 163, 184, 0.55)' },
           markLine: {
             symbol: ['none', 'none'],
             data: [
               {
                 yAxis: meta.baseAvgRank,
-                lineStyle: { color: '#64748b', type: 'dashed' },
+                lineStyle: { color: '#475569', type: 'dashed' },
                 label: {
                   formatter: `基準 ${meta.baseAvgRank.toFixed(2)}`,
                   color: '#94a3b8',
@@ -472,6 +496,32 @@ export function DashboardView({
               ...milestoneLines,
             ],
           },
+        },
+        {
+          name: '対局順位',
+          type: 'line',
+          z: 3,
+          symbol: 'circle',
+          showSymbol: true,
+          showAllSymbol: true,
+          symbolSize: pointSymbolSize,
+          lineStyle: {
+            width: series.length <= 100 ? 2 : 1.5,
+            color: 'rgba(148, 163, 184, 0.65)',
+          },
+          itemStyle: {
+            color: '#161b22',
+            borderColor: '#94a3b8',
+            borderWidth: pointBorderWidth,
+          },
+          data: series.map((p) => ({
+            value: p.rank,
+            itemStyle: {
+              color: '#161b22',
+              borderColor: getRankPointBorderColor(p.rank, meta.playerCount),
+              borderWidth: pointBorderWidth,
+            },
+          })),
         },
       ],
     };
@@ -760,7 +810,7 @@ export function DashboardView({
             対象期間の対局データがありません
           </div>
         ) : (
-          <EChart option={chartOption} height={300} />
+          <EChart option={chartOption} height={chartMode === 'rank' ? 160 : 300} />
         )}
       </section>
 
