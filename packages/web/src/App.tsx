@@ -43,6 +43,67 @@ const parseRangeMode = createEnumParser(['date', 'count'] as const);
 
 type SelectedModesByGameType = Partial<Record<GameType, readonly ModeId[]>>;
 
+type RangeFilterTab = 'dashboard' | 'trends' | 'luckSkill';
+
+interface TabRangeFilter {
+  readonly rangeMode: RangeMode;
+  readonly from: string;
+  readonly to: string;
+  readonly recentMatches: number;
+}
+
+type RangeFiltersByTab = Readonly<Record<RangeFilterTab, TabRangeFilter>>;
+
+const RANGE_FILTER_TABS: readonly RangeFilterTab[] = ['dashboard', 'trends', 'luckSkill'];
+
+function isRangeFilterTab(tab: ActiveTab): tab is RangeFilterTab {
+  return tab === 'dashboard' || tab === 'trends' || tab === 'luckSkill';
+}
+
+function readLegacyGlobalRangeFilter(): TabRangeFilter {
+  return {
+    rangeMode: readStorage('global.rangeMode', parseRangeMode) ?? 'date',
+    from: readStorage('global.from', parseDateString) ?? '',
+    to: readStorage('global.to', parseDateString) ?? '',
+    recentMatches: readStorage('global.recentMatches', parsePositiveInt) ?? 100,
+  };
+}
+
+function parseTabRangeFilter(raw: unknown): TabRangeFilter | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const rangeMode = parseRangeMode(obj.rangeMode);
+  const from = parseDateString(obj.from);
+  const to = parseDateString(obj.to);
+  const recentMatches = parsePositiveInt(obj.recentMatches);
+  if (
+    rangeMode === undefined ||
+    from === undefined ||
+    to === undefined ||
+    recentMatches === undefined
+  ) {
+    return undefined;
+  }
+  return { rangeMode, from, to, recentMatches };
+}
+
+function parseRangeFiltersByTab(raw: unknown): Partial<RangeFiltersByTab> | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const result: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
+  for (const tab of RANGE_FILTER_TABS) {
+    const parsed = parseTabRangeFilter(obj[tab]);
+    if (parsed !== undefined) {
+      result[tab] = parsed;
+    }
+  }
+  return result;
+}
+
 function parseSelectedModesByGameType(raw: unknown): SelectedModesByGameType | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return undefined;
@@ -77,18 +138,39 @@ export default function App() {
     parseActiveTab,
   );
 
-  const [rangeMode, setRangeMode] = usePersistedState<RangeMode>(
-    'global.rangeMode',
-    'date',
-    parseRangeMode,
-  );
-  const [from, setFrom] = usePersistedState<string>('global.from', '', parseDateString);
-  const [to, setTo] = usePersistedState<string>('global.to', '', parseDateString);
-  const [recentMatches, setRecentMatches] = usePersistedState<number>(
-    'global.recentMatches',
-    100,
-    parsePositiveInt,
-  );
+  const [storedRangeFiltersByTab, setStoredRangeFiltersByTab] =
+    usePersistedState<Partial<RangeFiltersByTab>>(
+      'global.rangeFiltersByTab',
+      () => {
+        const legacy = readLegacyGlobalRangeFilter();
+        return {
+          dashboard: { ...legacy },
+          trends: { ...legacy },
+          luckSkill: { ...legacy },
+        };
+      },
+      parseRangeFiltersByTab,
+    );
+
+  const rangeFiltersByTab = useMemo<RangeFiltersByTab>(() => {
+    const fallback: TabRangeFilter = {
+      rangeMode: 'date',
+      from: '',
+      to: '',
+      recentMatches: 100,
+    };
+    return {
+      dashboard: storedRangeFiltersByTab.dashboard ?? fallback,
+      trends: storedRangeFiltersByTab.trends ?? fallback,
+      luckSkill: storedRangeFiltersByTab.luckSkill ?? fallback,
+    };
+  }, [storedRangeFiltersByTab]);
+
+  const dashboardRange = rangeFiltersByTab.dashboard;
+  const trendsRange = rangeFiltersByTab.trends;
+  const luckSkillRange = rangeFiltersByTab.luckSkill;
+  const currentRangeTab: RangeFilterTab = isRangeFilterTab(activeTab) ? activeTab : 'dashboard';
+  const currentRange = rangeFiltersByTab[currentRangeTab];
   const [selectedModesByGameType, setSelectedModesByGameType] =
     usePersistedState<SelectedModesByGameType>(
       'global.selectedModes',
@@ -145,17 +227,25 @@ export default function App() {
     setAllMilestones(all.items);
   }, []);
 
-  const activeRecent = rangeMode === 'count' ? recentMatches : null;
+  const dashboardRecent = dashboardRange.rangeMode === 'count' ? dashboardRange.recentMatches : null;
+  const trendsRecent = trendsRange.rangeMode === 'count' ? trendsRange.recentMatches : null;
+  const luckSkillRecent = luckSkillRange.rangeMode === 'count' ? luckSkillRange.recentMatches : null;
 
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetchOverview({ gameType, from, to, recent: activeRecent, modeIds: selectedModes }),
+      fetchOverview({
+        gameType,
+        from: dashboardRange.from,
+        to: dashboardRange.to,
+        recent: dashboardRecent,
+        modeIds: selectedModes,
+      }),
       fetchMatches({
         gameType,
-        from,
-        to,
-        recent: activeRecent,
+        from: dashboardRange.from,
+        to: dashboardRange.to,
+        recent: dashboardRecent,
         modeIds: selectedModes,
         limit: PAGE_LIMIT,
         offset: pageOffset,
@@ -179,7 +269,15 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [gameType, from, to, activeRecent, selectedModes, pageOffset, refreshTick]);
+  }, [
+    gameType,
+    dashboardRange.from,
+    dashboardRange.to,
+    dashboardRecent,
+    selectedModes,
+    pageOffset,
+    refreshTick,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,20 +303,30 @@ export default function App() {
     setPageOffset(0);
   };
 
+  const updateCurrentTabRange = (updater: (prev: TabRangeFilter) => TabRangeFilter) => {
+    setStoredRangeFiltersByTab((prev) => {
+      const base = prev[currentRangeTab] ?? rangeFiltersByTab[currentRangeTab];
+      return {
+        ...rangeFiltersByTab,
+        ...prev,
+        [currentRangeTab]: updater(base),
+      };
+    });
+    if (currentRangeTab === 'dashboard') {
+      setPageOffset(0);
+    }
+  };
+
   const handleChangeRangeMode = (nextMode: RangeMode) => {
-    setRangeMode(nextMode);
-    setPageOffset(0);
+    updateCurrentTabRange((prev) => ({ ...prev, rangeMode: nextMode }));
   };
 
   const handleChangeRange = (nextFrom: string, nextTo: string) => {
-    setFrom(nextFrom);
-    setTo(nextTo);
-    setPageOffset(0);
+    updateCurrentTabRange((prev) => ({ ...prev, from: nextFrom, to: nextTo }));
   };
 
   const handleChangeRecentMatches = (count: number) => {
-    setRecentMatches(count);
-    setPageOffset(0);
+    updateCurrentTabRange((prev) => ({ ...prev, recentMatches: count }));
   };
 
   const handleChangeModes = (nextModes: readonly ModeId[]) => {
@@ -286,13 +394,14 @@ export default function App() {
         )}
 
         <GlobalFilters
+          key={currentRangeTab}
           gameType={gameType}
-          rangeMode={rangeMode}
+          rangeMode={currentRange.rangeMode}
           onChangeRangeMode={handleChangeRangeMode}
-          from={from}
-          to={to}
+          from={currentRange.from}
+          to={currentRange.to}
           onChangeRange={handleChangeRange}
-          recentMatches={recentMatches}
+          recentMatches={currentRange.recentMatches}
           onChangeRecentMatches={handleChangeRecentMatches}
           selectedModes={selectedModes}
           onChangeModes={handleChangeModes}
@@ -326,9 +435,9 @@ export default function App() {
         {activeTab === 'trends' && (
           <TrendsView
             gameType={gameType}
-            from={from}
-            to={to}
-            recent={activeRecent}
+            from={trendsRange.from}
+            to={trendsRange.to}
+            recent={trendsRecent}
             selectedModes={selectedModes}
             milestones={milestones}
           />
@@ -337,9 +446,9 @@ export default function App() {
         {activeTab === 'luckSkill' && (
           <LuckSkillView
             gameType={gameType}
-            from={from}
-            to={to}
-            recent={activeRecent}
+            from={luckSkillRange.from}
+            to={luckSkillRange.to}
+            recent={luckSkillRecent}
             selectedModes={selectedModes}
             milestones={milestones}
           />
