@@ -7,6 +7,7 @@ import type {
   Milestone,
   ModeId,
   OverviewResponse,
+  PlayerSummary,
   SyncStatusResponse,
 } from '@majsoul-tracker/shared';
 import {
@@ -14,6 +15,7 @@ import {
   fetchMatches,
   fetchMilestones,
   fetchOverview,
+  fetchPlayers,
   fetchSyncStatus,
   runManualSync,
 } from './lib/api.js';
@@ -126,7 +128,40 @@ function parseSelectedModesByGameType(raw: unknown): SelectedModesByGameType | u
   return result;
 }
 
+function readPlayerIdFromUrl(): number | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('player');
+    if (!raw || !/^\d+$/.test(raw.trim())) {
+      return null;
+    }
+    const num = Number(raw.trim());
+    return Number.isSafeInteger(num) && num > 0 ? num : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePlayerIdToUrl(playerId: number | null): void {
+  try {
+    const url = new URL(window.location.href);
+    if (playerId === null) {
+      url.searchParams.delete('player');
+    } else {
+      url.searchParams.set('player', String(playerId));
+    }
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    // ignore URL update failures
+  }
+}
+
 export default function App() {
+  const [players, setPlayers] = useState<readonly PlayerSummary[]>([]);
+  const [selfPlayerId, setSelfPlayerId] = useState<number | null>(null);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(() =>
+    readPlayerIdFromUrl(),
+  );
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const userSelectedGameTypeRef = useRef(false);
   const [gameType, setGameType] = useState<GameType>(
@@ -195,10 +230,67 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [milestoneDrawerOpen, setMilestoneDrawerOpen] = useState(false);
 
-  // 初回設定ロード
+  const activePlayerId: number | null = useMemo(() => {
+    if (selectedPlayerId !== null && selfPlayerId !== null && selectedPlayerId === selfPlayerId) {
+      return null;
+    }
+    return selectedPlayerId;
+  }, [selectedPlayerId, selfPlayerId]);
+
+  const activePlayer = useMemo<PlayerSummary | null>(() => {
+    if (players.length === 0) return null;
+    const targetId = activePlayerId ?? selfPlayerId;
+    return players.find((p) => p.playerId === targetId) ?? players[0] ?? null;
+  }, [players, activePlayerId, selfPlayerId]);
+
+  const applyPlayersResponse = useCallback((res: { selfPlayerId: number; players: readonly PlayerSummary[] }) => {
+    setSelfPlayerId(res.selfPlayerId);
+    setPlayers(res.players);
+    setSelectedPlayerId((prev) => {
+      if (prev === null) return null;
+      if (prev === res.selfPlayerId) {
+        writePlayerIdToUrl(null);
+        return null;
+      }
+      const exists = res.players.some((p) => p.playerId === prev);
+      if (!exists) {
+        writePlayerIdToUrl(null);
+        return null;
+      }
+      return prev;
+    });
+  }, []);
+
+  const refreshPlayers = useCallback(async () => {
+    try {
+      const res = await fetchPlayers();
+      applyPlayersResponse(res);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [applyPlayersResponse]);
+
+  // プレイヤー一覧ロード
   useEffect(() => {
     let active = true;
-    Promise.all([fetchConfig(), fetchSyncStatus()])
+    fetchPlayers()
+      .then((res) => {
+        if (!active) return;
+        applyPlayersResponse(res);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyPlayersResponse]);
+
+  // 設定＆同期ステータスロード（プレイヤー切替時にも再取得）
+  useEffect(() => {
+    let active = true;
+    Promise.all([fetchConfig(activePlayerId), fetchSyncStatus(activePlayerId)])
       .then(([cfg, status]) => {
         if (!active) return;
         setConfig(cfg);
@@ -213,16 +305,22 @@ export default function App() {
       .catch((err: unknown) => {
         if (!active) return;
         setError(err instanceof Error ? err.message : String(err));
+        if (activePlayerId !== null) {
+          void refreshPlayers();
+        }
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [activePlayerId, refreshPlayers]);
 
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const loadMilestones = useCallback(async (gt: GameType) => {
-    const [scoped, all] = await Promise.all([fetchMilestones(gt), fetchMilestones()]);
+  const loadMilestones = useCallback(async (gt: GameType, pid: number | null) => {
+    const [scoped, all] = await Promise.all([
+      fetchMilestones(gt, pid),
+      fetchMilestones(undefined, pid),
+    ]);
     setMilestones(scoped.items);
     setAllMilestones(all.items);
   }, []);
@@ -235,6 +333,7 @@ export default function App() {
     let cancelled = false;
     Promise.all([
       fetchOverview({
+        playerId: activePlayerId,
         gameType,
         from: dashboardRange.from,
         to: dashboardRange.to,
@@ -242,6 +341,7 @@ export default function App() {
         modeIds: selectedModes,
       }),
       fetchMatches({
+        playerId: activePlayerId,
         gameType,
         from: dashboardRange.from,
         to: dashboardRange.to,
@@ -270,6 +370,7 @@ export default function App() {
       cancelled = true;
     };
   }, [
+    activePlayerId,
     gameType,
     dashboardRange.from,
     dashboardRange.to,
@@ -281,7 +382,10 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchMilestones(gameType), fetchMilestones()])
+    Promise.all([
+      fetchMilestones(gameType, activePlayerId),
+      fetchMilestones(undefined, activePlayerId),
+    ])
       .then(([scoped, all]) => {
         if (cancelled) return;
         setMilestones(scoped.items);
@@ -294,7 +398,26 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [gameType]);
+  }, [gameType, activePlayerId]);
+
+  const handleChangePlayer = (nextPlayerId: number) => {
+    const isSelf = selfPlayerId !== null && nextPlayerId === selfPlayerId;
+    const nextSelected = isSelf ? null : nextPlayerId;
+    setSelectedPlayerId(nextSelected);
+    writePlayerIdToUrl(nextSelected);
+    setPageOffset(0);
+    setSyncBanner(null);
+    setError(null);
+    // プレイヤーごとにデータ期間が異なるため日付範囲だけリセットする
+    setStoredRangeFiltersByTab((prev) => {
+      const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
+      for (const tab of RANGE_FILTER_TABS) {
+        const base = prev[tab] ?? rangeFiltersByTab[tab];
+        next[tab] = { ...base, from: '', to: '' };
+      }
+      return next;
+    });
+  };
 
   const handleChangeGameType = (nextGt: GameType) => {
     userSelectedGameTypeRef.current = true;
@@ -342,14 +465,18 @@ export default function App() {
     setSyncBanner(null);
     setError(null);
     try {
-      const res = await runManualSync();
+      const res = await runManualSync(undefined, activePlayerId);
       const summary = res.results
         .map((r) => `${r.gameType === 'pl3' ? '三麻' : '四麻'}: ${r.message}`)
         .join(' / ');
       setSyncBanner(summary);
-      const [cfg, status] = await Promise.all([fetchConfig(), fetchSyncStatus()]);
+      const [cfg, status] = await Promise.all([
+        fetchConfig(activePlayerId),
+        fetchSyncStatus(activePlayerId),
+      ]);
       setConfig(cfg);
       setSyncStatus(status);
+      void refreshPlayers();
       setRefreshTick((t) => t + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -361,6 +488,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#0d1117] text-slate-100">
       <Header
+        players={players}
+        activePlayerId={activePlayer?.playerId ?? null}
+        onChangePlayer={handleChangePlayer}
+        onRefreshPlayers={() => void refreshPlayers()}
         gameType={gameType}
         enabledGameTypes={config?.enabledGameTypes ?? ['pl3', 'pl4']}
         onChangeGameType={handleChangeGameType}
@@ -374,6 +505,32 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
+        {activePlayer && !activePlayer.isSelf && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-500/40 bg-violet-500/10 px-4 py-2 text-xs text-violet-200">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-violet-500/25 px-1.5 py-0.5 text-[11px] font-semibold text-violet-200">
+                他プレイヤー閲覧中
+              </span>
+              <span className="font-semibold text-slate-100">
+                {activePlayer.name || `ID: ${activePlayer.playerId}`}
+              </span>
+              <span className="text-violet-300/80 tabular-nums">(ID: {activePlayer.playerId})</span>
+              {activePlayer.memo && (
+                <span className="text-slate-300">— {activePlayer.memo}</span>
+              )}
+            </div>
+            {selfPlayerId !== null && (
+              <button
+                type="button"
+                onClick={() => handleChangePlayer(selfPlayerId)}
+                className="rounded border border-violet-400/40 bg-violet-500/20 px-2.5 py-1 text-[11px] font-medium text-violet-100 transition hover:bg-violet-500/30"
+              >
+                自分のデータに戻る
+              </button>
+            )}
+          </div>
+        )}
+
         {syncBanner && (
           <div className="flex items-center justify-between rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
             <span>同期結果: {syncBanner}</span>
@@ -424,6 +581,7 @@ export default function App() {
 
         {activeTab === 'compare' && (
           <CompareView
+            playerId={activePlayerId}
             gameType={gameType}
             selectedModes={selectedModes}
             milestones={milestones}
@@ -434,6 +592,7 @@ export default function App() {
 
         {activeTab === 'trends' && (
           <TrendsView
+            playerId={activePlayerId}
             gameType={gameType}
             from={trendsRange.from}
             to={trendsRange.to}
@@ -445,6 +604,7 @@ export default function App() {
 
         {activeTab === 'luckSkill' && (
           <LuckSkillView
+            playerId={activePlayerId}
             gameType={gameType}
             from={luckSkillRange.from}
             to={luckSkillRange.to}
@@ -458,9 +618,10 @@ export default function App() {
       <MilestoneDrawer
         open={milestoneDrawerOpen}
         onClose={() => setMilestoneDrawerOpen(false)}
+        playerId={activePlayerId}
         currentGameType={gameType}
         milestones={allMilestones}
-        onChanged={() => void loadMilestones(gameType)}
+        onChanged={() => void loadMilestones(gameType, activePlayerId)}
       />
     </div>
   );

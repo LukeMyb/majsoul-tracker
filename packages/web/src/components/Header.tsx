@@ -1,11 +1,23 @@
-import { BarChart3, Flag, GitCompareArrows, RefreshCw, Scale, TrendingUp } from 'lucide-react';
+import {
+  BarChart3,
+  Flag,
+  GitCompareArrows,
+  RefreshCw,
+  Scale,
+  TrendingUp,
+  User,
+} from 'lucide-react';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
-import type { GameType, SyncStatusResponse } from '@majsoul-tracker/shared';
+import type { GameType, PlayerSummary, SyncStatusResponse } from '@majsoul-tracker/shared';
 import { formatIsoToJst } from '../lib/format.js';
 
 export type ActiveTab = 'dashboard' | 'compare' | 'trends' | 'luckSkill';
 
 interface HeaderProps {
+  readonly players: readonly PlayerSummary[];
+  readonly activePlayerId: number | null;
+  readonly onChangePlayer: (playerId: number) => void;
+  readonly onRefreshPlayers: () => void;
   readonly gameType: GameType;
   readonly enabledGameTypes: readonly GameType[];
   readonly onChangeGameType: (gt: GameType) => void;
@@ -18,7 +30,17 @@ interface HeaderProps {
   readonly onTriggerSync: () => void;
 }
 
+function formatPlayerOptionLabel(p: PlayerSummary): string {
+  const baseName = p.name || `ID:${p.playerId}`;
+  const prefix = p.isSelf ? '自分: ' : '';
+  return `${prefix}${baseName} (${p.playerId})`;
+}
+
 export function Header({
+  players,
+  activePlayerId,
+  onChangePlayer,
+  onRefreshPlayers,
   gameType,
   enabledGameTypes,
   onChangeGameType,
@@ -31,6 +53,8 @@ export function Header({
   onTriggerSync,
 }: HeaderProps) {
   const latestLog = syncStatus?.latestByGameType[gameType] ?? null;
+  const activePlayer = players.find((p) => p.playerId === activePlayerId) ?? players[0] ?? null;
+  const isViewingGuest = activePlayer !== null && !activePlayer.isSelf;
 
   return (
     <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0d1117]/95 backdrop-blur">
@@ -74,6 +98,40 @@ export function Header({
               );
             })}
           </div>
+
+          {players.length > 0 && (
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
+                isViewingGuest
+                  ? 'border-violet-500/60 bg-violet-500/15 text-violet-200'
+                  : 'border-slate-700 bg-slate-900 text-slate-200'
+              }`}
+            >
+              <User
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  isViewingGuest ? 'text-violet-300' : 'text-slate-400'
+                }`}
+              />
+              <select
+                aria-label="プレイヤー切替"
+                value={activePlayer?.playerId ?? ''}
+                onFocus={onRefreshPlayers}
+                onChange={(e) => {
+                  const nextId = Number(e.target.value);
+                  if (Number.isSafeInteger(nextId) && nextId > 0) {
+                    onChangePlayer(nextId);
+                  }
+                }}
+                className="max-w-[200px] cursor-pointer bg-transparent pr-1 text-xs font-medium text-inherit outline-none [&>option]:bg-slate-900 [&>option]:text-slate-100"
+              >
+                {players.map((p) => (
+                  <option key={p.playerId} value={p.playerId}>
+                    {formatPlayerOptionLabel(p)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         {/* 中央: 画面ナビゲーション */}

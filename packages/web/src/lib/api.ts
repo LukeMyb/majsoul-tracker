@@ -10,6 +10,8 @@ import type {
   MilestonesResponse,
   ModeId,
   OverviewResponse,
+  PlayersResponse,
+  PlayerSummary,
   SyncRunResponse,
   SyncStatusResponse,
   TrendGranularity,
@@ -42,11 +44,46 @@ function buildSearchParams(entries: Record<string, string | number | undefined |
   return qs ? `?${qs}` : '';
 }
 
-export function fetchConfig(): Promise<ConfigResponse> {
-  return requestJson<ConfigResponse>('/api/config');
+export function fetchPlayers(): Promise<PlayersResponse> {
+  return requestJson<PlayersResponse>('/api/players');
+}
+
+export function createPlayer(input: {
+  playerId: number;
+  name?: string;
+  memo?: string;
+}): Promise<PlayerSummary> {
+  return requestJson<PlayerSummary>('/api/players', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updatePlayer(
+  playerId: number,
+  input: { name?: string; memo?: string },
+): Promise<PlayerSummary> {
+  return requestJson<PlayerSummary>(`/api/players/${playerId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export function deletePlayer(playerId: number): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/api/players/${playerId}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fetchConfig(playerId?: number | null): Promise<ConfigResponse> {
+  const qs = buildSearchParams({ playerId: playerId ?? undefined });
+  return requestJson<ConfigResponse>(`/api/config${qs}`);
 }
 
 export function fetchOverview(params: {
+  playerId?: number | null;
   gameType: GameType;
   from?: string;
   to?: string;
@@ -54,6 +91,7 @@ export function fetchOverview(params: {
   modeIds?: readonly ModeId[];
 }): Promise<OverviewResponse> {
   const qs = buildSearchParams({
+    playerId: params.playerId ?? undefined,
     gameType: params.gameType,
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
@@ -64,6 +102,9 @@ export function fetchOverview(params: {
 }
 
 export function fetchCompare(params: {
+  playerId?: number | null;
+  playerIdA?: number | null;
+  playerIdB?: number | null;
   gameType: GameType;
   fromA?: string;
   toA?: string;
@@ -76,6 +117,9 @@ export function fetchCompare(params: {
   modeIds?: readonly ModeId[];
 }): Promise<CompareResponse> {
   const qs = buildSearchParams({
+    playerId: params.playerId ?? undefined,
+    playerIdA: params.playerIdA ?? undefined,
+    playerIdB: params.playerIdB ?? undefined,
     gameType: params.gameType,
     fromA: params.fromA,
     toA: params.toA,
@@ -91,6 +135,7 @@ export function fetchCompare(params: {
 }
 
 export function fetchTrends(params: {
+  playerId?: number | null;
   gameType: GameType;
   from?: string;
   to?: string;
@@ -99,6 +144,7 @@ export function fetchTrends(params: {
   granularity: TrendGranularity;
 }): Promise<TrendsResponse> {
   const qs = buildSearchParams({
+    playerId: params.playerId ?? undefined,
     gameType: params.gameType,
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
@@ -110,6 +156,7 @@ export function fetchTrends(params: {
 }
 
 export function fetchLuckSkill(params: {
+  playerId?: number | null;
   gameType: GameType;
   from?: string;
   to?: string;
@@ -119,6 +166,7 @@ export function fetchLuckSkill(params: {
   baseline: AnalysisBaselineMode;
 }): Promise<LuckSkillResponse> {
   const qs = buildSearchParams({
+    playerId: params.playerId ?? undefined,
     gameType: params.gameType,
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
@@ -131,6 +179,7 @@ export function fetchLuckSkill(params: {
 }
 
 export function fetchMatches(params: {
+  playerId?: number | null;
   gameType: GameType;
   from?: string;
   to?: string;
@@ -140,6 +189,7 @@ export function fetchMatches(params: {
   offset?: number;
 }): Promise<MatchesResponse> {
   const qs = buildSearchParams({
+    playerId: params.playerId ?? undefined,
     gameType: params.gameType,
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
@@ -151,18 +201,25 @@ export function fetchMatches(params: {
   return requestJson<MatchesResponse>(`/api/matches${qs}`);
 }
 
-export function fetchMilestones(gameType?: GameType): Promise<MilestonesResponse> {
-  const qs = buildSearchParams({ gameType });
+export function fetchMilestones(
+  gameType?: GameType,
+  playerId?: number | null,
+): Promise<MilestonesResponse> {
+  const qs = buildSearchParams({ gameType, playerId: playerId ?? undefined });
   return requestJson<MilestonesResponse>(`/api/milestones${qs}`);
 }
 
-export function createMilestone(input: {
-  gameType: MilestoneGameType;
-  dateJst: string;
-  title: string;
-  memo?: string;
-}): Promise<Milestone> {
-  return requestJson<Milestone>('/api/milestones', {
+export function createMilestone(
+  input: {
+    gameType: MilestoneGameType;
+    dateJst: string;
+    title: string;
+    memo?: string;
+  },
+  playerId?: number | null,
+): Promise<Milestone> {
+  const qs = buildSearchParams({ playerId: playerId ?? undefined });
+  return requestJson<Milestone>(`/api/milestones${qs}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
@@ -177,28 +234,41 @@ export function updateMilestone(
     title?: string;
     memo?: string;
   },
+  playerId?: number | null,
 ): Promise<Milestone> {
-  return requestJson<Milestone>(`/api/milestones/${id}`, {
+  const qs = buildSearchParams({ playerId: playerId ?? undefined });
+  return requestJson<Milestone>(`/api/milestones/${id}${qs}`, {
     method: 'PUT',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
   });
 }
 
-export function deleteMilestone(id: number): Promise<{ deleted: boolean }> {
-  return requestJson<{ deleted: boolean }>(`/api/milestones/${id}`, {
+export function deleteMilestone(
+  id: number,
+  playerId?: number | null,
+): Promise<{ deleted: boolean }> {
+  const qs = buildSearchParams({ playerId: playerId ?? undefined });
+  return requestJson<{ deleted: boolean }>(`/api/milestones/${id}${qs}`, {
     method: 'DELETE',
   });
 }
 
-export function fetchSyncStatus(): Promise<SyncStatusResponse> {
-  return requestJson<SyncStatusResponse>('/api/sync/status');
+export function fetchSyncStatus(playerId?: number | null): Promise<SyncStatusResponse> {
+  const qs = buildSearchParams({ playerId: playerId ?? undefined });
+  return requestJson<SyncStatusResponse>(`/api/sync/status${qs}`);
 }
 
-export function runManualSync(gameType?: GameType): Promise<SyncRunResponse> {
+export function runManualSync(
+  gameType?: GameType,
+  playerId?: number | null,
+): Promise<SyncRunResponse> {
+  const payload: { gameType?: GameType; playerId?: number } = {};
+  if (gameType) payload.gameType = gameType;
+  if (playerId !== undefined && playerId !== null) payload.playerId = playerId;
   return requestJson<SyncRunResponse>('/api/sync/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(gameType ? { gameType } : {}),
+    body: JSON.stringify(payload),
   });
 }

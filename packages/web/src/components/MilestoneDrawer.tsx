@@ -8,6 +8,7 @@ import { createMilestone, deleteMilestone, updateMilestone } from '../lib/api.js
 interface MilestoneDrawerProps {
   readonly open: boolean;
   readonly onClose: () => void;
+  readonly playerId: number | null;
   readonly currentGameType: GameType;
   readonly milestones: readonly Milestone[];
   readonly onChanged: () => void;
@@ -22,6 +23,7 @@ const GAME_TYPE_LABELS: Record<MilestoneGameType, string> = {
 export function MilestoneDrawer({
   open,
   onClose,
+  playerId,
   currentGameType,
   milestones,
   onChanged,
@@ -64,19 +66,26 @@ export function MilestoneDrawer({
     setError(null);
     try {
       if (editingId !== null) {
-        await updateMilestone(editingId, {
-          gameType,
-          dateJst,
-          title: title.trim(),
-          memo: memo.trim(),
-        });
+        await updateMilestone(
+          editingId,
+          {
+            gameType,
+            dateJst,
+            title: title.trim(),
+            memo: memo.trim(),
+          },
+          playerId,
+        );
       } else {
-        await createMilestone({
-          gameType,
-          dateJst,
-          title: title.trim(),
-          memo: memo.trim(),
-        });
+        await createMilestone(
+          {
+            gameType,
+            dateJst,
+            title: title.trim(),
+            memo: memo.trim(),
+          },
+          playerId,
+        );
       }
       resetForm();
       onChanged();
@@ -91,7 +100,7 @@ export function MilestoneDrawer({
     setSubmitting(true);
     setError(null);
     try {
-      await deleteMilestone(id);
+      await deleteMilestone(id, playerId);
       if (editingId === id) {
         resetForm();
       }

@@ -27,6 +27,7 @@ const parseGranularity = createEnumParser(['day', 'week', 'month'] as const);
 const parseBaseline = createEnumParser(['room', 'self'] as const);
 
 interface LuckSkillViewProps {
+  readonly playerId: number | null;
   readonly gameType: GameType;
   readonly from: string;
   readonly to: string;
@@ -212,6 +213,7 @@ function FactorList({
 }
 
 export function LuckSkillView({
+  playerId,
   gameType,
   from,
   to,
@@ -236,6 +238,7 @@ export function LuckSkillView({
   useEffect(() => {
     let cancelled = false;
     fetchLuckSkill({
+      playerId,
       gameType,
       from,
       to,
@@ -259,7 +262,7 @@ export function LuckSkillView({
     return () => {
       cancelled = true;
     };
-  }, [gameType, from, to, recent, selectedModes, granularity, baselineMode]);
+  }, [playerId, gameType, from, to, recent, selectedModes, granularity, baselineMode]);
 
   const meta = GAME_TYPE_META[gameType];
 

@@ -15,6 +15,7 @@ import { EChart } from './EChart.js';
 const parseGranularity = createEnumParser(['day', 'week', 'month'] as const);
 
 interface TrendsViewProps {
+  readonly playerId: number | null;
   readonly gameType: GameType;
   readonly from: string;
   readonly to: string;
@@ -42,6 +43,7 @@ function resolveMilestoneBucketIndex(
 }
 
 export function TrendsView({
+  playerId,
   gameType,
   from,
   to,
@@ -61,6 +63,7 @@ export function TrendsView({
   useEffect(() => {
     let cancelled = false;
     fetchTrends({
+      playerId,
       gameType,
       from,
       to,
@@ -83,7 +86,7 @@ export function TrendsView({
     return () => {
       cancelled = true;
     };
-  }, [gameType, from, to, recent, selectedModes, granularity]);
+  }, [playerId, gameType, from, to, recent, selectedModes, granularity]);
 
   const meta = GAME_TYPE_META[gameType];
 

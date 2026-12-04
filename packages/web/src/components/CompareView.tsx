@@ -27,6 +27,7 @@ import {
 } from '../lib/storage.js';
 
 interface CompareViewProps {
+  readonly playerId: number | null;
   readonly gameType: GameType;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
@@ -85,6 +86,7 @@ type CompareMode = 'date' | 'count';
 const parseCompareMode = createEnumParser(['date', 'count'] as const);
 
 export function CompareView({
+  playerId,
   gameType,
   selectedModes,
   milestones,
@@ -133,6 +135,7 @@ export function CompareView({
     const params =
       compareMode === 'date'
         ? {
+            playerId,
             gameType,
             fromA,
             toA,
@@ -141,6 +144,7 @@ export function CompareView({
             modeIds: selectedModes,
           }
         : {
+            playerId,
             gameType,
             recentA: allBeforeA ? null : countA,
             skipA: countB,
@@ -166,6 +170,7 @@ export function CompareView({
       cancelled = true;
     };
   }, [
+    playerId,
     gameType,
     compareMode,
     fromA,
