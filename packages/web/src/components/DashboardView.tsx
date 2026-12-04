@@ -206,6 +206,81 @@ function getRankBadgeClass(rank: number, playerCount: 3 | 4): string {
   return 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40';
 }
 
+interface BreakdownSlice {
+  readonly label: string;
+  readonly count: number;
+  readonly color: string;
+}
+
+const BREAKDOWN_COLORS = {
+  riichi: '#38bdf8',
+  call: '#a78bfa',
+  dama: '#f59e0b',
+} as const;
+
+function buildBreakdownPieOption(
+  slices: readonly BreakdownSlice[],
+  total: number,
+  centerLabel: string,
+): EChartsCoreOption {
+  return {
+    backgroundColor: 'transparent',
+    tooltip: {
+      trigger: 'item',
+      backgroundColor: '#161b22',
+      borderColor: '#30363d',
+      textStyle: { color: '#e6edf3', fontSize: 12 },
+      formatter: (params: unknown) => {
+        const p = params as { name?: string; value?: number; percent?: number; color?: string };
+        const count = typeof p.value === 'number' ? p.value : 0;
+        const pct = total > 0 ? ((count / total) * 100).toFixed(1) : '0.0';
+        const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:9999px;background:${p.color ?? '#94a3b8'};margin-right:6px;vertical-align:middle;"></span>`;
+        return `${dot}<strong>${p.name ?? ''}</strong>: ${pct}% <span style="color:#94a3b8;">(${count.toLocaleString('ja-JP')}回)</span>`;
+      },
+    },
+    title: {
+      text: total.toLocaleString('ja-JP'),
+      subtext: centerLabel,
+      left: 'center',
+      top: '38%',
+      itemGap: 2,
+      textStyle: {
+        color: '#f1f5f9',
+        fontSize: 18,
+        fontWeight: 700,
+      },
+      subtextStyle: {
+        color: '#94a3b8',
+        fontSize: 11,
+      },
+    },
+    series: [
+      {
+        type: 'pie',
+        radius: ['52%', '82%'],
+        center: ['50%', '50%'],
+        avoidLabelOverlap: false,
+        itemStyle: {
+          borderColor: '#161b22',
+          borderWidth: 2,
+          borderRadius: 4,
+        },
+        label: { show: false },
+        labelLine: { show: false },
+        emphasis: {
+          scale: true,
+          scaleSize: 4,
+        },
+        data: slices.map((s) => ({
+          name: s.label,
+          value: s.count,
+          itemStyle: { color: s.color },
+        })),
+      },
+    ],
+  };
+}
+
 export function DashboardView({
   gameType,
   overview,
@@ -783,6 +858,36 @@ export function DashboardView({
     meta.baseAvgRank,
   ]);
 
+  const winBreakdown = useMemo(() => {
+    const ext = overview?.extended;
+    const slices: readonly BreakdownSlice[] = [
+      { label: '立直', count: ext?.riichiWinCount ?? 0, color: BREAKDOWN_COLORS.riichi },
+      { label: '副露', count: ext?.callWinCount ?? 0, color: BREAKDOWN_COLORS.call },
+      { label: 'ダマ', count: ext?.damaWinCount ?? 0, color: BREAKDOWN_COLORS.dama },
+    ];
+    const total = slices.reduce((acc, s) => acc + s.count, 0);
+    return {
+      slices,
+      total,
+      option: buildBreakdownPieOption(slices, total, '和了'),
+    };
+  }, [overview]);
+
+  const dealInBreakdown = useMemo(() => {
+    const ext = overview?.extended;
+    const slices: readonly BreakdownSlice[] = [
+      { label: '立直', count: ext?.dealInToRiichiCount ?? 0, color: BREAKDOWN_COLORS.riichi },
+      { label: '副露', count: ext?.dealInToCallCount ?? 0, color: BREAKDOWN_COLORS.call },
+      { label: 'ダマ', count: ext?.dealInToDamaCount ?? 0, color: BREAKDOWN_COLORS.dama },
+    ];
+    const total = slices.reduce((acc, s) => acc + s.count, 0);
+    return {
+      slices,
+      total,
+      option: buildBreakdownPieOption(slices, total, '放銃'),
+    };
+  }, [overview]);
+
   if (loading && !overview) {
     return (
       <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
@@ -989,7 +1094,77 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* 2. 順位・ポイント推移グラフ (ECharts) */}
+      {/* 2. 和了・放銃の内訳（円グラフ） */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {[
+          {
+            id: 'win',
+            title: '和了内訳（立直・副露・ダマ）',
+            emptyText: '対象期間の和了データがありません',
+            data: winBreakdown,
+          },
+          {
+            id: 'dealin',
+            title: '放銃相手内訳（立直・副露・ダマ）',
+            emptyText: '対象期間の放銃データがありません',
+            data: dealInBreakdown,
+          },
+        ].map(({ id, title, emptyText, data }) => (
+          <div key={id} className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-200">{title}</h2>
+              <span className="text-xs text-slate-400 tabular-nums">
+                計 {formatInteger(data.total)} 回
+              </span>
+            </div>
+
+            {data.total === 0 ? (
+              <div className="flex h-44 items-center justify-center text-sm text-slate-500">
+                {emptyText}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[190px_1fr]">
+                <EChart option={data.option} height={180} />
+                <div className="space-y-3 text-xs">
+                  {data.slices.map((slice) => {
+                    const ratio = data.total > 0 ? slice.count / data.total : 0;
+                    const widthPct = Math.min(100, ratio * 100);
+                    return (
+                      <div key={slice.label} className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 font-medium text-slate-200">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: slice.color }}
+                            />
+                            {slice.label}
+                          </span>
+                          <span className="tabular-nums">
+                            <span className="font-semibold text-slate-100">
+                              {formatPercent(ratio, 1)}
+                            </span>
+                            <span className="ml-1.5 text-[11px] text-slate-400">
+                              ({formatInteger(slice.count)}回)
+                            </span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/90">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${widthPct}%`, backgroundColor: slice.color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </section>
+
+      {/* 3. 順位・ポイント推移グラフ (ECharts) */}
       <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -1134,7 +1309,7 @@ export function DashboardView({
         )}
       </section>
 
-      {/* 3. 詳細スタッツパネル */}
+      {/* 4. 詳細スタッツパネル */}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold text-slate-200">詳細スタッツ</h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
