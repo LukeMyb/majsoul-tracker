@@ -6,6 +6,7 @@ import type {
   MilestoneGameType,
   ModeId,
   PlayerExtendedStats,
+  PlayerMeta,
   PlayerStats,
   SyncLog,
   SyncRunType,
@@ -74,6 +75,12 @@ export interface SyncLogCreateInput {
   readonly executedAt?: string;
 }
 
+export interface PlayerMetaUpsertInput {
+  readonly playerId: number;
+  readonly name?: string;
+  readonly memo?: string;
+}
+
 interface RawMatchRow {
   uuid: string;
   game_type: GameType;
@@ -117,6 +124,15 @@ interface RawSyncLogRow {
   updated_days_count: number;
   message: string | null;
   executed_at: string;
+}
+
+interface RawPlayerMetaRow {
+  id: number;
+  player_id: number;
+  name: string;
+  memo: string;
+  created_at: string;
+  updated_at: string;
 }
 
 function mapMatchRow(row: RawMatchRow, includeRawJson: boolean): MatchRecord {
@@ -169,6 +185,16 @@ function mapSyncLogRow(row: RawSyncLogRow): SyncLog {
     updatedDaysCount: row.updated_days_count,
     message: row.message,
     executedAt: row.executed_at,
+  };
+}
+
+function mapPlayerMetaRow(row: RawPlayerMetaRow): PlayerMeta {
+  return {
+    playerId: row.player_id,
+    name: row.name,
+    memo: row.memo,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -464,5 +490,52 @@ export class TrackerRepository {
       .prepare('SELECT * FROM sync_logs ORDER BY executed_at DESC, id DESC LIMIT ?')
       .all(limit) as RawSyncLogRow[];
     return rows.map(mapSyncLogRow);
+  }
+
+  getLatestSyncExecutedAt(): string | null {
+    const row = this.db
+      .prepare('SELECT executed_at AS executedAt FROM sync_logs ORDER BY executed_at DESC, id DESC LIMIT 1')
+      .get() as { executedAt: string } | undefined;
+    return row?.executedAt ?? null;
+  }
+
+  getLatestMatchRawJson(): string | null {
+    const row = this.db
+      .prepare('SELECT raw_json AS rawJson FROM matches ORDER BY start_time DESC LIMIT 1')
+      .get() as { rawJson: string } | undefined;
+    return row?.rawJson ?? null;
+  }
+
+  // --- player_meta ---
+
+  getPlayerMeta(): PlayerMeta | null {
+    const row = this.db
+      .prepare('SELECT * FROM player_meta WHERE id = 1')
+      .get() as RawPlayerMetaRow | undefined;
+    return row ? mapPlayerMetaRow(row) : null;
+  }
+
+  upsertPlayerMeta(input: PlayerMetaUpsertInput): PlayerMeta {
+    const existing = this.getPlayerMeta();
+    const now = new Date().toISOString();
+    const nextName = input.name !== undefined ? input.name.trim() : (existing?.name ?? '');
+    const nextMemo = input.memo !== undefined ? input.memo.trim() : (existing?.memo ?? '');
+    const createdAt = existing?.createdAt ?? now;
+
+    this.db
+      .prepare(
+        `
+      INSERT INTO player_meta (id, player_id, name, memo, created_at, updated_at)
+      VALUES (1, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        player_id = excluded.player_id,
+        name = excluded.name,
+        memo = excluded.memo,
+        updated_at = excluded.updated_at
+    `,
+      )
+      .run(input.playerId, nextName, nextMemo, createdAt, now);
+
+    return this.getPlayerMeta()!;
   }
 }

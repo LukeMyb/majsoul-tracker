@@ -4,6 +4,10 @@ import Database from 'better-sqlite3';
 
 export type SqliteDatabase = Database.Database;
 
+export interface OpenDatabaseOptions {
+  readonly journalMode?: 'WAL' | 'DELETE';
+}
+
 const MIGRATION_SQL = `
 CREATE TABLE IF NOT EXISTS matches (
   uuid TEXT PRIMARY KEY,
@@ -60,14 +64,27 @@ CREATE TABLE IF NOT EXISTS sync_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_sync_logs_game_executed ON sync_logs (game_type, executed_at DESC);
+
+CREATE TABLE IF NOT EXISTS player_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  player_id INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  memo TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
 
-export function openDatabase(dbPath: string): SqliteDatabase {
+export function openDatabase(
+  dbPath: string,
+  options?: OpenDatabaseOptions,
+): SqliteDatabase {
   if (dbPath !== ':memory:') {
     mkdirSync(path.dirname(dbPath), { recursive: true });
   }
   const db = new Database(dbPath);
-  db.pragma('journal_mode = WAL');
+  const journalMode = options?.journalMode ?? 'WAL';
+  db.pragma(`journal_mode = ${journalMode}`);
   db.pragma('foreign_keys = ON');
   db.exec(MIGRATION_SQL);
   return db;

@@ -10,7 +10,14 @@ export type {
 } from './api/client.js';
 
 export { openDatabase } from './db/database.js';
-export type { SqliteDatabase } from './db/database.js';
+export type { OpenDatabaseOptions, SqliteDatabase } from './db/database.js';
+
+export { isValidPlayerId, PlayerDbManager } from './db/playerDbManager.js';
+export type {
+  EnsurePlayerInput,
+  PlayerDbManagerOptions,
+  UpdatePlayerMetaInput,
+} from './db/playerDbManager.js';
 
 export { TrackerRepository } from './db/repository.js';
 export type {
@@ -19,6 +26,7 @@ export type {
   MatchUpsertInput,
   MilestoneCreateInput,
   MilestoneUpdateInput,
+  PlayerMetaUpsertInput,
   QueryFilter,
   SyncLogCreateInput,
 } from './db/repository.js';

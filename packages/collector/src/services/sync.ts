@@ -98,6 +98,7 @@ function toMatchUpsertInput(
 async function fetchAndSaveDailyStats(
   repo: TrackerRepository,
   client: AmaeApiClient,
+  playerId: number,
   gameType: GameType,
   dateJst: string,
   modeId: ModeId,
@@ -106,6 +107,7 @@ async function fetchAndSaveDailyStats(
   const endMs = jstDateToEndMs(dateJst);
 
   const statsRes = await client.fetchPlayerStats(gameType, {
+    playerId,
     startMs,
     endMs,
     modeIds: [modeId],
@@ -123,6 +125,7 @@ async function fetchAndSaveDailyStats(
   }
 
   const extRes = await client.fetchPlayerExtendedStats(gameType, {
+    playerId,
     startMs,
     endMs,
     modeIds: [modeId],
@@ -177,6 +180,7 @@ export async function syncGameType(
 
   while (cursorEndMs >= startMs) {
     const res = await client.fetchPlayerRecords(gameType, {
+      playerId,
       startMs,
       endMs: cursorEndMs,
       modeIds: allowedModes,
@@ -306,6 +310,7 @@ export async function syncGameType(
     const statResult = await fetchAndSaveDailyStats(
       repo,
       client,
+      playerId,
       gameType,
       target.dateJst,
       target.modeId,
@@ -380,6 +385,7 @@ export async function backfillGameType(
   while (!skipRecords && cursorEndMs >= startMs) {
     pageCount += 1;
     const res = await client.fetchPlayerRecords(gameType, {
+      playerId,
       startMs,
       endMs: cursorEndMs,
       modeIds: allowedModes,
@@ -489,6 +495,7 @@ export async function backfillGameType(
     const statResult = await fetchAndSaveDailyStats(
       repo,
       client,
+      playerId,
       gameType,
       item.dateJst,
       item.modeId,

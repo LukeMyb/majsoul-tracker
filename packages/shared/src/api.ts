@@ -18,6 +18,23 @@ export interface ConfigResponse {
   readonly dateRanges: Readonly<Record<GameType, GameTypeDateRange>>;
 }
 
+export interface PlayerSummary {
+  readonly playerId: number;
+  readonly isSelf: boolean;
+  readonly name: string;
+  readonly memo: string;
+  readonly createdAt: string | null;
+  readonly updatedAt: string | null;
+  readonly dateRanges: Readonly<Record<GameType, GameTypeDateRange>>;
+  readonly latestSyncAt: string | null;
+  readonly dbSizeBytes: number;
+}
+
+export interface PlayersResponse {
+  readonly selfPlayerId: number;
+  readonly players: readonly PlayerSummary[];
+}
+
 export interface OverviewResponse {
   readonly gameType: GameType;
   readonly from: string | null;

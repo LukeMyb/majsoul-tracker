@@ -162,6 +162,14 @@ export interface SyncLog {
   readonly executedAt: string;
 }
 
+export interface PlayerMeta {
+  readonly playerId: number;
+  readonly name: string;
+  readonly memo: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 /**
  * 対局レコードの players 配列（座席順）から指定プレイヤーの順位・素点・段位pt変動を算出する。
  * 同点の場合は座席順（配列インデックス昇順＝起家寄り）を上位とする。
@@ -203,6 +211,34 @@ export function extractPlayerLevel(
     }
     const me = parsed.players.find((p) => p.accountId === playerId);
     return typeof me?.level === 'number' && Number.isInteger(me.level) ? me.level : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * matches.raw_json から指定プレイヤーのニックネームを安全に抽出する。
+ */
+export function extractPlayerNickname(
+  rawJson: string | undefined,
+  playerId: number,
+): string | null {
+  if (!rawJson) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      players?: Array<{ accountId?: unknown; nickname?: unknown }>;
+    };
+    if (!Array.isArray(parsed.players)) {
+      return null;
+    }
+    const me = parsed.players.find((p) => p.accountId === playerId);
+    if (typeof me?.nickname === 'string') {
+      const trimmed = me.nickname.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    return null;
   } catch {
     return null;
   }

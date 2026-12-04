@@ -26,6 +26,7 @@ export { daysAgoJst, jstDateToEndMs, jstDateToStartMs, todayJst, toJstDateString
 
 export {
   extractPlayerLevel,
+  extractPlayerNickname,
   extractPlayerResult,
   GameTypeSchema,
   PlayerExtendedStatsSchema,
@@ -42,6 +43,7 @@ export type {
   MilestoneGameType,
   PlayerExtendedStats,
   PlayerLevel,
+  PlayerMeta,
   PlayerRecord,
   PlayerRecordPlayer,
   PlayerStats,
@@ -70,6 +72,8 @@ export type {
   MatchSeriesPoint,
   MilestonesResponse,
   OverviewResponse,
+  PlayersResponse,
+  PlayerSummary,
   SyncRunItemResult,
   SyncRunResponse,
   SyncStatusResponse,
