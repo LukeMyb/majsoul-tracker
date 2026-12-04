@@ -6,6 +6,7 @@ import {
   Scale,
   TrendingUp,
   User,
+  Users,
 } from 'lucide-react';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
 import type { GameType, PlayerSummary, SyncStatusResponse } from '@majsoul-tracker/shared';
@@ -18,6 +19,7 @@ interface HeaderProps {
   readonly activePlayerId: number | null;
   readonly onChangePlayer: (playerId: number) => void;
   readonly onRefreshPlayers: () => void;
+  readonly onOpenPlayerManager: () => void;
   readonly gameType: GameType;
   readonly enabledGameTypes: readonly GameType[];
   readonly onChangeGameType: (gt: GameType) => void;
@@ -41,6 +43,7 @@ export function Header({
   activePlayerId,
   onChangePlayer,
   onRefreshPlayers,
+  onOpenPlayerManager,
   gameType,
   enabledGameTypes,
   onChangeGameType,
@@ -100,36 +103,47 @@ export function Header({
           </div>
 
           {players.length > 0 && (
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
-                isViewingGuest
-                  ? 'border-violet-500/60 bg-violet-500/15 text-violet-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-200'
-              }`}
-            >
-              <User
-                className={`h-3.5 w-3.5 shrink-0 ${
-                  isViewingGuest ? 'text-violet-300' : 'text-slate-400'
+            <div className="inline-flex items-center gap-1">
+              <div
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
+                  isViewingGuest
+                    ? 'border-violet-500/60 bg-violet-500/15 text-violet-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-200'
                 }`}
-              />
-              <select
-                aria-label="プレイヤー切替"
-                value={activePlayer?.playerId ?? ''}
-                onFocus={onRefreshPlayers}
-                onChange={(e) => {
-                  const nextId = Number(e.target.value);
-                  if (Number.isSafeInteger(nextId) && nextId > 0) {
-                    onChangePlayer(nextId);
-                  }
-                }}
-                className="max-w-[200px] cursor-pointer bg-transparent pr-1 text-xs font-medium text-inherit outline-none [&>option]:bg-slate-900 [&>option]:text-slate-100"
               >
-                {players.map((p) => (
-                  <option key={p.playerId} value={p.playerId}>
-                    {formatPlayerOptionLabel(p)}
-                  </option>
-                ))}
-              </select>
+                <User
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isViewingGuest ? 'text-violet-300' : 'text-slate-400'
+                  }`}
+                />
+                <select
+                  aria-label="プレイヤー切替"
+                  value={activePlayer?.playerId ?? ''}
+                  onFocus={onRefreshPlayers}
+                  onChange={(e) => {
+                    const nextId = Number(e.target.value);
+                    if (Number.isSafeInteger(nextId) && nextId > 0) {
+                      onChangePlayer(nextId);
+                    }
+                  }}
+                  className="max-w-[200px] cursor-pointer bg-transparent pr-1 text-xs font-medium text-inherit outline-none [&>option]:bg-slate-900 [&>option]:text-slate-100"
+                >
+                  {players.map((p) => (
+                    <option key={p.playerId} value={p.playerId}>
+                      {formatPlayerOptionLabel(p)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                title="プレイヤー追加・管理"
+                onClick={onOpenPlayerManager}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-300 transition hover:border-violet-500/50 hover:text-violet-200"
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span className="hidden md:inline">管理</span>
+              </button>
             </div>
           )}
         </div>

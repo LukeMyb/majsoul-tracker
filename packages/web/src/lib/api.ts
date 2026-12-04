@@ -1,7 +1,9 @@
 import type {
   AnalysisBaselineMode,
+  CollectorJobSnapshot,
   CompareResponse,
   ConfigResponse,
+  CurrentJobResponse,
   GameType,
   LuckSkillResponse,
   MatchesResponse,
@@ -270,5 +272,31 @@ export function runManualSync(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+}
+
+export function startPlayerBackfill(
+  playerId: number,
+  input: {
+    from?: string;
+    recentDays?: number;
+    gameTypes?: readonly GameType[];
+    force?: boolean;
+  },
+): Promise<CollectorJobSnapshot> {
+  return requestJson<CollectorJobSnapshot>(`/api/players/${playerId}/backfill`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export function fetchCurrentJob(): Promise<CurrentJobResponse> {
+  return requestJson<CurrentJobResponse>('/api/jobs/current');
+}
+
+export function cancelCurrentJob(): Promise<CollectorJobSnapshot> {
+  return requestJson<CollectorJobSnapshot>('/api/jobs/current/cancel', {
+    method: 'POST',
   });
 }

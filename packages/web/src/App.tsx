@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MODE_IDS_BY_GAME_TYPE } from '@majsoul-tracker/shared';
 import type {
+  CollectorJobSnapshot,
   ConfigResponse,
   GameType,
   MatchesResponse,
@@ -11,7 +12,9 @@ import type {
   SyncStatusResponse,
 } from '@majsoul-tracker/shared';
 import {
+  cancelCurrentJob,
   fetchConfig,
+  fetchCurrentJob,
   fetchMatches,
   fetchMilestones,
   fetchOverview,
@@ -35,6 +38,7 @@ import { Header } from './components/Header.js';
 import type { ActiveTab } from './components/Header.js';
 import { LuckSkillView } from './components/LuckSkillView.js';
 import { MilestoneDrawer } from './components/MilestoneDrawer.js';
+import { PlayerManagerModal } from './components/PlayerManagerModal.js';
 import { TrendsView } from './components/TrendsView.js';
 
 const PAGE_LIMIT = 50;
@@ -229,6 +233,9 @@ export default function App() {
   const [syncBanner, setSyncBanner] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [milestoneDrawerOpen, setMilestoneDrawerOpen] = useState(false);
+  const [playerManagerOpen, setPlayerManagerOpen] = useState(false);
+  const [activeJob, setActiveJob] = useState<CollectorJobSnapshot | null>(null);
+  const lastHandledJobIdRef = useRef<string | null>(null);
 
   const activePlayerId: number | null = useMemo(() => {
     if (selectedPlayerId !== null && selfPlayerId !== null && selectedPlayerId === selfPlayerId) {
@@ -315,6 +322,77 @@ export default function App() {
   }, [activePlayerId, refreshPlayers]);
 
   const [refreshTick, setRefreshTick] = useState(0);
+
+  // 初回の実行中ジョブ確認
+  useEffect(() => {
+    let active = true;
+    fetchCurrentJob()
+      .then((res) => {
+        if (!active) return;
+        if (res.active) {
+          setActiveJob(res.active);
+        }
+      })
+      .catch(() => {
+        // ignore initial job poll errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // バックフィル等ジョブ実行中の定期ポーリング
+  const activeJobId = activeJob?.id ?? null;
+  useEffect(() => {
+    if (!activeJobId) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      fetchCurrentJob()
+        .then((res) => {
+          if (cancelled) return;
+          if (res.active) {
+            setActiveJob(res.active);
+            return;
+          }
+          setActiveJob(null);
+          const finished = res.lastFinished;
+          if (finished && lastHandledJobIdRef.current !== finished.id) {
+            lastHandledJobIdRef.current = finished.id;
+            const summary =
+              finished.results.length > 0
+                ? finished.results
+                    .map((r) => `${r.gameType === 'pl3' ? '三麻' : '四麻'}: ${r.message}`)
+                    .join(' / ')
+                : (finished.errorMessage ?? finished.status);
+            const label =
+              finished.status === 'cancelled'
+                ? 'データ取得中断'
+                : finished.status === 'completed'
+                  ? 'データ取得完了'
+                  : 'データ取得終了';
+            setSyncBanner(`${label} (ID: ${finished.playerId}) — ${summary}`);
+            void refreshPlayers();
+            setRefreshTick((t) => t + 1);
+          }
+        })
+        .catch(() => {
+          // ignore transient polling failure
+        });
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeJobId, refreshPlayers]);
+
+  const handleCancelJob = useCallback(async () => {
+    try {
+      const updated = await cancelCurrentJob();
+      setActiveJob(updated);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
 
   const loadMilestones = useCallback(async (gt: GameType, pid: number | null) => {
     const [scoped, all] = await Promise.all([
@@ -492,6 +570,10 @@ export default function App() {
         activePlayerId={activePlayer?.playerId ?? null}
         onChangePlayer={handleChangePlayer}
         onRefreshPlayers={() => void refreshPlayers()}
+        onOpenPlayerManager={() => {
+          void refreshPlayers();
+          setPlayerManagerOpen(true);
+        }}
         gameType={gameType}
         enabledGameTypes={config?.enabledGameTypes ?? ['pl3', 'pl4']}
         onChangeGameType={handleChangeGameType}
@@ -500,11 +582,50 @@ export default function App() {
         milestoneCount={allMilestones.length}
         onOpenMilestones={() => setMilestoneDrawerOpen(true)}
         syncStatus={syncStatus}
-        isSyncing={isSyncing}
+        isSyncing={isSyncing || activeJob !== null}
         onTriggerSync={handleTriggerSync}
       />
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
+        {activeJob && (
+          <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-sky-500/25 px-1.5 py-0.5 text-[11px] font-semibold text-sky-200">
+                  バックグラウンド取得中
+                </span>
+                <span className="font-medium tabular-nums">ID: {activeJob.playerId}</span>
+                <span className="text-sky-200/90">
+                  {activeJob.progress?.message ?? 'APIへ接続中...'}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={activeJob.cancelRequested}
+                onClick={() => void handleCancelJob()}
+                className="rounded border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/30 disabled:opacity-50"
+              >
+                {activeJob.cancelRequested ? '中断中...' : '中断する'}
+              </button>
+            </div>
+            {activeJob.progress && activeJob.progress.totalDays > 0 && (
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-sky-400 transition-all"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (activeJob.progress.processedDays / activeJob.progress.totalDays) * 100,
+                      ),
+                    )}%`,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {activePlayer && !activePlayer.isSelf && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-violet-500/40 bg-violet-500/10 px-4 py-2 text-xs text-violet-200">
             <div className="flex flex-wrap items-center gap-2">
@@ -622,6 +743,19 @@ export default function App() {
         currentGameType={gameType}
         milestones={allMilestones}
         onChanged={() => void loadMilestones(gameType, activePlayerId)}
+      />
+
+      <PlayerManagerModal
+        open={playerManagerOpen}
+        onClose={() => setPlayerManagerOpen(false)}
+        players={players}
+        activePlayerId={activePlayer?.playerId ?? null}
+        enabledGameTypes={config?.enabledGameTypes ?? ['pl3', 'pl4']}
+        activeJob={activeJob}
+        onSelectPlayer={handleChangePlayer}
+        onPlayersChanged={refreshPlayers}
+        onJobStarted={(snapshot) => setActiveJob(snapshot)}
+        onCancelJob={handleCancelJob}
       />
     </div>
   );
