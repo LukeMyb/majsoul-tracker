@@ -14,6 +14,7 @@ import {
   formatJstDateTime,
   formatPercent,
   formatSignedInteger,
+  formatSignedPercent,
 } from '../lib/format.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
@@ -792,6 +793,13 @@ export function DashboardView({
 
   const basic = overview?.basic;
   const extended = overview?.extended;
+  const winDealInDiff =
+    extended?.winRate !== null &&
+    extended?.winRate !== undefined &&
+    extended?.dealInRate !== null &&
+    extended?.dealInRate !== undefined
+      ? extended.winRate - extended.dealInRate
+      : null;
   const isModeFiltered =
     overview !== null && overview.modeIds.length > 0 && overview.modeIds.length < meta.modeIds.length;
   const resolvedPeriodText =
@@ -847,62 +855,62 @@ export function DashboardView({
           </div>
 
           <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">段位pt累計</div>
+            <div className="text-[11px] text-slate-400">和銃差（和了−放銃）</div>
             <div
               className={`mt-1 text-xl font-bold tabular-nums ${
-                (basic?.totalGradingScore ?? 0) > 0
-                  ? 'text-emerald-400'
-                  : (basic?.totalGradingScore ?? 0) < 0
-                    ? 'text-rose-400'
-                    : 'text-slate-100'
+                winDealInDiff === null
+                  ? 'text-slate-400'
+                  : winDealInDiff > 0
+                    ? 'text-emerald-300'
+                    : winDealInDiff < 0
+                      ? 'text-rose-400'
+                      : 'text-slate-100'
               }`}
             >
-              {formatSignedInteger(basic?.totalGradingScore)}
+              {formatSignedPercent(winDealInDiff)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500">pt</div>
+            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+              調整打点効率 {formatSignedInteger(extended?.netPointEfficiency)}
+            </div>
           </div>
 
           <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">トップ率</div>
+            <div className="text-[11px] text-slate-400">和了率</div>
             <div className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">
-              {formatPercent(basic?.topRate)}
-            </div>
-            <div className="mt-0.5 text-[10px] text-slate-500">
-              1位 {basic?.rankCounts[0] ?? 0}回
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">
-              {meta.playerCount === 4 ? '連対率 / ラス回避' : '連対率（ラス回避）'}
-            </div>
-            <div className="mt-1 text-xl font-bold text-sky-300 tabular-nums">
-              {formatPercent(basic?.rentaiRate)}
-            </div>
-            {meta.playerCount === 4 && (
-              <div className="mt-0.5 text-[10px] text-slate-400 tabular-nums">
-                ラス回避 {formatPercent(basic?.lastAvoidRate)}
-              </div>
-            )}
-          </div>
-
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">平均素点</div>
-            <div className="mt-1 text-xl font-bold text-slate-100 tabular-nums">
-              {formatInteger(basic?.avgScore)}
+              {formatPercent(extended?.winRate)}
             </div>
             <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
-              最高 {formatInteger(basic?.maxScore)}
+              平均打点 {formatInteger(extended?.avgWinScore)}
             </div>
           </div>
 
           <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">飛び率</div>
+            <div className="text-[11px] text-slate-400">放銃率</div>
             <div className="mt-1 text-xl font-bold text-rose-300 tabular-nums">
-              {formatPercent(basic?.bustRate)}
+              {formatPercent(extended?.dealInRate)}
             </div>
             <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
-              最低 {formatInteger(basic?.minScore)}
+              平均放銃点 {formatInteger(extended?.avgDealInScore)}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">立直率</div>
+            <div className="mt-1 text-xl font-bold text-sky-300 tabular-nums">
+              {formatPercent(extended?.riichiRate)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+              立直和了率 {formatPercent(extended?.riichiWinRate)}
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
+            <div className="text-[11px] text-slate-400">副露率</div>
+            <div className="mt-1 text-xl font-bold text-violet-300 tabular-nums">
+              {formatPercent(extended?.callRate)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+              副露後和了率 {formatPercent(extended?.callWinRate)}
             </div>
           </div>
         </div>
@@ -1128,8 +1136,81 @@ export function DashboardView({
 
       {/* 3. 詳細スタッツパネル */}
       <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-slate-200">詳細スタッツ（加重平均復元）</h2>
+        <h2 className="text-sm font-semibold text-slate-200">詳細スタッツ</h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+            <h3 className="mb-3 border-b border-slate-800 pb-2 text-xs font-semibold tracking-wide text-slate-300">
+              対局・素点・段位
+            </h3>
+            <dl className="divide-y divide-slate-800/60 text-xs">
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">対局数</dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatInteger(basic?.matchCount ?? 0)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">段位pt累計</dt>
+                <dd
+                  className={`font-semibold tabular-nums ${
+                    (basic?.totalGradingScore ?? 0) > 0
+                      ? 'text-emerald-400'
+                      : (basic?.totalGradingScore ?? 0) < 0
+                        ? 'text-rose-400'
+                        : 'text-slate-100'
+                  }`}
+                >
+                  {basic ? `${formatSignedInteger(basic.totalGradingScore)} pt` : '—'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">トップ率</dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatPercent(basic?.topRate)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">
+                  {meta.playerCount === 4 ? '連対率' : '連対率（ラス回避）'}
+                </dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatPercent(basic?.rentaiRate)}
+                </dd>
+              </div>
+              {meta.playerCount === 4 && (
+                <div className="flex items-center justify-between py-1.5">
+                  <dt className="text-slate-400">ラス回避率</dt>
+                  <dd className="font-semibold text-slate-100 tabular-nums">
+                    {formatPercent(basic?.lastAvoidRate)}
+                  </dd>
+                </div>
+              )}
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">平均素点</dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatInteger(basic?.avgScore)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">最高素点</dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatInteger(basic?.maxScore)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">最低素点</dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatInteger(basic?.minScore)}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">飛び率</dt>
+                <dd className="font-semibold text-slate-100 tabular-nums">
+                  {formatPercent(basic?.bustRate)}
+                </dd>
+              </div>
+            </dl>
+          </div>
           {EXTENDED_STAT_CATEGORIES.map((category) => (
             <div
               key={category.id}
