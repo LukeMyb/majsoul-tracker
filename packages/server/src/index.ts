@@ -1,15 +1,12 @@
 import { serve } from '@hono/node-server';
-import {
-  AmaeApiClient,
-  loadConfig,
-  openDatabase,
-  TrackerRepository,
-} from '@majsoul-tracker/collector';
+import { AmaeApiClient, loadConfig, PlayerDbManager } from '@majsoul-tracker/collector';
 import { createApp } from './app.js';
 
 const config = loadConfig();
-const db = openDatabase(config.dbPath);
-const repo = new TrackerRepository(db);
+const dbManager = new PlayerDbManager({
+  selfPlayerId: config.playerId,
+  selfDbPath: config.dbPath,
+});
 const client = new AmaeApiClient({
   baseUrl: config.amaeApiBaseUrl,
   playerId: config.playerId,
@@ -17,7 +14,7 @@ const client = new AmaeApiClient({
   requestIntervalMs: config.requestIntervalMs,
 });
 
-const app = createApp({ config, repo, client });
+const app = createApp({ config, dbManager, client });
 
 const server = serve(
   {
@@ -34,7 +31,7 @@ const server = serve(
 
 function shutdown(): void {
   server.close(() => {
-    db.close();
+    dbManager.close();
     process.exit(0);
   });
 }

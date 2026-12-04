@@ -1,5 +1,13 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { AmaeApiClient, openDatabase, TrackerRepository } from '@majsoul-tracker/collector';
+import {
+  AmaeApiClient,
+  openDatabase,
+  PlayerDbManager,
+  TrackerRepository,
+} from '@majsoul-tracker/collector';
 import type { AppConfig, SqliteDatabase } from '@majsoul-tracker/collector';
 import type {
   CompareResponse,
@@ -9,6 +17,8 @@ import type {
   Milestone,
   MilestonesResponse,
   OverviewResponse,
+  PlayersResponse,
+  PlayerSummary,
   SyncStatusResponse,
   TrendsResponse,
 } from '@majsoul-tracker/shared';
@@ -32,10 +42,19 @@ const mockConfig: AppConfig = {
 describe('server REST API', () => {
   let db: SqliteDatabase;
   let repo: TrackerRepository;
+  let tempPlayersDir: string;
+  let dbManager: PlayerDbManager;
 
   beforeEach(() => {
     db = openDatabase(':memory:');
     repo = new TrackerRepository(db);
+    tempPlayersDir = mkdtempSync(path.join(tmpdir(), 'majsoul-server-test-'));
+    dbManager = new PlayerDbManager({
+      selfPlayerId: mockConfig.playerId,
+      selfDbPath: ':memory:',
+      playersDir: tempPlayersDir,
+      selfDb: db,
+    });
 
     repo.upsertMatches([
       {
@@ -132,7 +151,9 @@ describe('server REST API', () => {
   });
 
   afterEach(() => {
+    dbManager.close();
     db.close();
+    rmSync(tempPlayersDir, { recursive: true, force: true });
   });
 
   function makeApp() {
@@ -141,7 +162,7 @@ describe('server REST API', () => {
       playerId: mockConfig.playerId,
       requestIntervalMs: 1500,
     });
-    return createApp({ config: mockConfig, repo, client });
+    return createApp({ config: mockConfig, dbManager, client });
   }
 
   it('GET /api/config returns defaultGameType and date ranges', async () => {
@@ -387,5 +408,108 @@ describe('server REST API', () => {
     const last = body.series[2]!;
     expect(last.cumulativeGradingScore).toBe(181);
     expect(last.adjustedCumulativeGradingScore).toBe(181);
+  });
+
+  it('CRUD /api/players manages guest DBs and isolates queries by playerId', async () => {
+    const app = makeApp();
+    const guestId = 20000099;
+
+    // 初期一覧には自分のみ
+    const initialListRes = await app.request('/api/players');
+    expect(initialListRes.status).toBe(200);
+    const initialList = (await initialListRes.json()) as PlayersResponse;
+    expect(initialList.selfPlayerId).toBe(mockConfig.playerId);
+    expect(initialList.players).toHaveLength(1);
+    expect(initialList.players[0]?.isSelf).toBe(true);
+
+    // 他人プレイヤー作成
+    const createRes = await app.request('/api/players', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ playerId: guestId, name: 'ライバルA', memo: '玉の間' }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as PlayerSummary;
+    expect(created.playerId).toBe(guestId);
+    expect(created.name).toBe('ライバルA');
+
+    // 重複登録は 409
+    const dupRes = await app.request('/api/players', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ playerId: guestId }),
+    });
+    expect(dupRes.status).toBe(409);
+
+    // 他人DBに1戦だけ投入
+    dbManager.withPlayerRepo(guestId, (guestRepo) => {
+      guestRepo.upsertMatches([
+        {
+          uuid: 'g1',
+          gameType: 'pl3',
+          startTime: 1700300100,
+          endTime: 1700300900,
+          dateJst: '2026-11-20',
+          modeId: 24,
+          rank: 1,
+          score: 60000,
+          gradingScore: 200,
+          rawJson: JSON.stringify({
+            players: [{ accountId: guestId, nickname: 'ライバルA', level: 20403 }],
+          }),
+        },
+      ]);
+    });
+
+    // overview が自分と他人で分離されること
+    const selfOv = (await (await app.request('/api/overview?gameType=pl3')).json()) as OverviewResponse;
+    const guestOv = (await (
+      await app.request(`/api/overview?gameType=pl3&playerId=${guestId}`)
+    ).json()) as OverviewResponse;
+    expect(selfOv.basic.matchCount).toBe(2);
+    expect(guestOv.basic.matchCount).toBe(1);
+    expect(guestOv.basic.avgRank).toBeCloseTo(1.0);
+
+    // compare で自分 (A) vs 他人 (B) が比較できること
+    const crossCmpRes = await app.request(
+      `/api/compare?gameType=pl3&playerIdA=${mockConfig.playerId}&playerIdB=${guestId}`,
+    );
+    expect(crossCmpRes.status).toBe(200);
+    const crossCmp = (await crossCmpRes.json()) as CompareResponse;
+    expect(crossCmp.periodA.overview.basic.matchCount).toBe(2);
+    expect(crossCmp.periodB.overview.basic.matchCount).toBe(1);
+    expect(crossCmp.diff.basic.avgRank).toBeCloseTo(-1.0);
+
+    // 他人へのマイルストーン登録が自分に混ざらないこと
+    const guestMsRes = await app.request(`/api/milestones?playerId=${guestId}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ gameType: 'pl3', dateJst: '2026-11-20', title: '他人メモ' }),
+    });
+    expect(guestMsRes.status).toBe(201);
+    const selfMs = (await (await app.request('/api/milestones')).json()) as MilestonesResponse;
+    const guestMs = (await (
+      await app.request(`/api/milestones?playerId=${guestId}`)
+    ).json()) as MilestonesResponse;
+    expect(selfMs.items).toHaveLength(0);
+    expect(guestMs.items).toHaveLength(1);
+
+    // メタ情報更新
+    const patchRes = await app.request(`/api/players/${guestId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'ライバルA改' }),
+    });
+    expect(patchRes.status).toBe(200);
+    expect(((await patchRes.json()) as PlayerSummary).name).toBe('ライバルA改');
+
+    // 未登録IDは 404、不正IDは 400
+    expect((await app.request('/api/overview?playerId=99999999')).status).toBe(404);
+    expect((await app.request('/api/overview?playerId=abc')).status).toBe(400);
+
+    // 自分削除は 400、他人削除は 200
+    expect((await app.request(`/api/players/${mockConfig.playerId}`, { method: 'DELETE' })).status).toBe(400);
+    expect((await app.request(`/api/players/${guestId}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await app.request(`/api/overview?playerId=${guestId}`)).status).toBe(404);
   });
 });

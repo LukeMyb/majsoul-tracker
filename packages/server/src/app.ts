@@ -37,18 +37,24 @@ import type {
   OverviewResponse,
   PlayerExtendedStats,
   PlayerLevel,
+  PlayersResponse,
   SyncRunResponse,
   SyncStatusResponse,
   TrendGranularity,
   TrendPoint,
   TrendsResponse,
 } from '@majsoul-tracker/shared';
-import { syncGameType } from '@majsoul-tracker/collector';
-import type { AmaeApiClient, AppConfig, TrackerRepository } from '@majsoul-tracker/collector';
+import { isValidPlayerId, syncGameType } from '@majsoul-tracker/collector';
+import type {
+  AmaeApiClient,
+  AppConfig,
+  PlayerDbManager,
+  TrackerRepository,
+} from '@majsoul-tracker/collector';
 
 export interface ServerDependencies {
   readonly config: AppConfig;
-  readonly repo: TrackerRepository;
+  readonly dbManager: PlayerDbManager;
   readonly client: AmaeApiClient;
 }
 
@@ -70,6 +76,55 @@ const milestoneUpdateSchema = z.object({
   title: z.string().trim().min(1, 'title は空にできません').max(120).optional(),
   memo: z.string().max(2000).optional(),
 });
+
+const playerCreateSchema = z.object({
+  playerId: z.coerce
+    .number()
+    .int('playerId は正の整数で指定してください')
+    .refine((v) => isValidPlayerId(v), 'playerId は正の整数で指定してください'),
+  name: z.string().trim().max(80).optional(),
+  memo: z.string().max(500).optional(),
+});
+
+const playerUpdateSchema = z.object({
+  name: z.string().trim().max(80).optional(),
+  memo: z.string().max(500).optional(),
+});
+
+function parsePlayerIdParam(
+  raw: string | undefined,
+  defaultPlayerId: number,
+  dbManager: PlayerDbManager,
+  fieldName = 'playerId',
+): { ok: true; value: number } | { ok: false; status: 400 | 404; error: string } {
+  if (!raw || raw.trim() === '') {
+    return { ok: true, value: defaultPlayerId };
+  }
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `不正な ${fieldName} です: "${raw}"（正の整数を指定してください）`,
+    };
+  }
+  const num = Number(trimmed);
+  if (!isValidPlayerId(num)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `不正な ${fieldName} です: "${raw}"（正の整数を指定してください）`,
+    };
+  }
+  if (!dbManager.hasPlayer(num)) {
+    return {
+      ok: false,
+      status: 404,
+      error: `プレイヤーID ${num} のデータベースが見つかりません`,
+    };
+  }
+  return { ok: true, value: num };
+}
 
 function parseGameTypeParam(
   raw: string | undefined,
@@ -407,28 +462,114 @@ function buildMatchSeries(
 }
 
 export function createApp(deps: ServerDependencies): Hono {
-  const { config, repo, client } = deps;
+  const { config, dbManager, client } = deps;
   const app = new Hono();
   let isSyncRunning = false;
+  let runningSyncPlayerId: number | null = null;
 
   app.use('/api/*', cors());
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
+  // --- players CRUD ---
+
+  app.get('/api/players', (c) => {
+    const response: PlayersResponse = {
+      selfPlayerId: dbManager.getSelfPlayerId(),
+      players: dbManager.listPlayers(),
+    };
+    return c.json(response);
+  });
+
+  app.post('/api/players', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'JSON ボディの解析に失敗しました' }, 400);
+    }
+    const parsed = playerCreateSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues.map((i) => i.message).join(', ') }, 400);
+    }
+    const { playerId, name, memo } = parsed.data;
+    if (dbManager.isSelfPlayer(playerId)) {
+      return c.json({ error: '自分自身のプレイヤーIDは既に登録されています' }, 409);
+    }
+    if (dbManager.hasPlayer(playerId)) {
+      return c.json({ error: `プレイヤーID ${playerId} は既に登録されています` }, 409);
+    }
+    const created = dbManager.ensurePlayer({ playerId, name, memo });
+    return c.json(created, 201);
+  });
+
+  app.patch('/api/players/:playerId', async (c) => {
+    const pid = parsePlayerIdParam(
+      c.req.param('playerId'),
+      config.playerId,
+      dbManager,
+      'playerId',
+    );
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'JSON ボディの解析に失敗しました' }, 400);
+    }
+    const parsed = playerUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues.map((i) => i.message).join(', ') }, 400);
+    }
+    const updated = dbManager.updatePlayerMeta(pid.value, parsed.data);
+    if (!updated) {
+      return c.json({ error: `プレイヤーID ${pid.value} のデータベースが見つかりません` }, 404);
+    }
+    return c.json(updated);
+  });
+
+  app.delete('/api/players/:playerId', (c) => {
+    const rawId = c.req.param('playerId');
+    if (!/^\d+$/.test(rawId) || !isValidPlayerId(Number(rawId))) {
+      return c.json({ error: `不正な playerId です: "${rawId}"` }, 400);
+    }
+    const targetId = Number(rawId);
+    if (dbManager.isSelfPlayer(targetId)) {
+      return c.json({ error: '自分自身のデータベースは削除できません' }, 400);
+    }
+    if (isSyncRunning && runningSyncPlayerId === targetId) {
+      return c.json({ error: '同期実行中のプレイヤーは削除できません。完了までお待ちください。' }, 409);
+    }
+    const deleted = dbManager.deletePlayer(targetId);
+    if (!deleted) {
+      return c.json({ error: `プレイヤーID ${targetId} のデータベースが見つかりません` }, 404);
+    }
+    return c.json({ deleted: true });
+  });
+
   app.get('/api/config', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
+    const dateRanges = dbManager.withPlayerRepo(pid.value, (repo) => ({
+      pl4: repo.getDateRange('pl4'),
+      pl3: repo.getDateRange('pl3'),
+    }));
+
     const response: ConfigResponse = {
       defaultGameType: config.defaultGameType,
       enabledGameTypes: config.enabledGameTypes,
-      playerId: config.playerId,
-      dateRanges: {
-        pl4: repo.getDateRange('pl4'),
-        pl3: repo.getDateRange('pl3'),
-      },
+      playerId: pid.value,
+      dateRanges,
     };
     return c.json(response);
   });
 
   app.get('/api/overview', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
     if (!gt.ok) return c.json({ error: gt.error }, 400);
 
@@ -447,14 +588,16 @@ export function createApp(deps: ServerDependencies): Hono {
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
 
-    const resolved = resolvePeriodData(repo, {
-      gameType: gt.value,
-      from: from.value,
-      to: to.value,
-      recent: recent.value,
-      skip: skip.value,
-      modeIds: modes.value,
-    });
+    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
+      resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: from.value,
+        to: to.value,
+        recent: recent.value,
+        skip: skip.value,
+        modeIds: modes.value,
+      }),
+    );
     const overview = aggregateOverview(gt.value, resolved.ascMatches, resolved.extendedStatsList);
 
     const response: OverviewResponse = {
@@ -469,6 +612,25 @@ export function createApp(deps: ServerDependencies): Hono {
   });
 
   app.get('/api/compare', (c) => {
+    const basePid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!basePid.ok) return c.json({ error: basePid.error }, basePid.status);
+
+    const pidA = parsePlayerIdParam(
+      c.req.query('playerIdA'),
+      basePid.value,
+      dbManager,
+      'playerIdA',
+    );
+    if (!pidA.ok) return c.json({ error: pidA.error }, pidA.status);
+
+    const pidB = parsePlayerIdParam(
+      c.req.query('playerIdB'),
+      basePid.value,
+      dbManager,
+      'playerIdB',
+    );
+    if (!pidB.ok) return c.json({ error: pidB.error }, pidB.status);
+
     const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
     if (!gt.ok) return c.json({ error: gt.error }, 400);
 
@@ -493,22 +655,26 @@ export function createApp(deps: ServerDependencies): Hono {
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
 
-    const resolvedA = resolvePeriodData(repo, {
-      gameType: gt.value,
-      from: fromA.value,
-      to: toA.value,
-      recent: recentA.value,
-      skip: skipA.value,
-      modeIds: modes.value,
-    });
-    const resolvedB = resolvePeriodData(repo, {
-      gameType: gt.value,
-      from: fromB.value,
-      to: toB.value,
-      recent: recentB.value,
-      skip: skipB.value,
-      modeIds: modes.value,
-    });
+    const resolvedA = dbManager.withPlayerRepo(pidA.value, (repo) =>
+      resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: fromA.value,
+        to: toA.value,
+        recent: recentA.value,
+        skip: skipA.value,
+        modeIds: modes.value,
+      }),
+    );
+    const resolvedB = dbManager.withPlayerRepo(pidB.value, (repo) =>
+      resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: fromB.value,
+        to: toB.value,
+        recent: recentB.value,
+        skip: skipB.value,
+        modeIds: modes.value,
+      }),
+    );
 
     const overviewA = aggregateOverview(
       gt.value,
@@ -543,6 +709,9 @@ export function createApp(deps: ServerDependencies): Hono {
   });
 
   app.get('/api/trends', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
     if (!gt.ok) return c.json({ error: gt.error }, 400);
 
@@ -567,14 +736,16 @@ export function createApp(deps: ServerDependencies): Hono {
     }
     const granularity: TrendGranularity = rawGranularity;
 
-    const resolved = resolvePeriodData(repo, {
-      gameType: gt.value,
-      from: from.value,
-      to: to.value,
-      recent: recent.value,
-      skip: skip.value,
-      modeIds: modes.value,
-    });
+    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
+      resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: from.value,
+        to: to.value,
+        recent: recent.value,
+        skip: skip.value,
+        modeIds: modes.value,
+      }),
+    );
 
     const bucketMap = new Map<
       string,
@@ -638,6 +809,9 @@ export function createApp(deps: ServerDependencies): Hono {
   });
 
   app.get('/api/luck-skill', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
     if (!gt.ok) return c.json({ error: gt.error }, 400);
 
@@ -671,25 +845,30 @@ export function createApp(deps: ServerDependencies): Hono {
     }
     const baselineMode: AnalysisBaselineMode = rawBaseline;
 
-    const resolved = resolvePeriodData(repo, {
-      gameType: gt.value,
-      from: from.value,
-      to: to.value,
-      recent: recent.value,
-      skip: skip.value,
-      modeIds: modes.value,
-    });
+    const { resolved, allResolved } = dbManager.withPlayerRepo(pid.value, (repo) => ({
+      resolved: resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: from.value,
+        to: to.value,
+        recent: recent.value,
+        skip: skip.value,
+        modeIds: modes.value,
+      }),
+      allResolved:
+        baselineMode === 'self'
+          ? resolvePeriodData(repo, {
+              gameType: gt.value,
+              modeIds: modes.value,
+            })
+          : null,
+    }));
 
     let baseline = buildRoomBaseline(gt.value, modes.value);
     let effectiveBaselineMode: AnalysisBaselineMode = 'room';
     let baselineMatchCount = 0;
     let baselineRoundCount = 0;
 
-    if (baselineMode === 'self') {
-      const allResolved = resolvePeriodData(repo, {
-        gameType: gt.value,
-        modeIds: modes.value,
-      });
+    if (baselineMode === 'self' && allResolved) {
       const allBasic = aggregateMatches(gt.value, allResolved.ascMatches);
       const allExt = aggregateExtendedStatsForAnalysis(allResolved.extendedStatsList);
       baselineMatchCount = allBasic.matchCount;
@@ -767,6 +946,9 @@ export function createApp(deps: ServerDependencies): Hono {
   });
 
   app.get('/api/matches', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
     if (!gt.ok) return c.json({ error: gt.error }, 400);
 
@@ -787,15 +969,17 @@ export function createApp(deps: ServerDependencies): Hono {
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 50;
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
 
-    const resolved = resolvePeriodData(repo, {
-      gameType: gt.value,
-      from: from.value,
-      to: to.value,
-      recent: recent.value,
-      skip: skip.value,
-      modeIds: modes.value,
-      includeRawJson: true,
-    });
+    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
+      resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: from.value,
+        to: to.value,
+        recent: recent.value,
+        skip: skip.value,
+        modeIds: modes.value,
+        includeRawJson: true,
+      }),
+    );
 
     const total = resolved.ascMatches.length;
     const pagedDesc = [...resolved.ascMatches].reverse().slice(offset, offset + limit);
@@ -820,7 +1004,7 @@ export function createApp(deps: ServerDependencies): Hono {
       limit,
       offset,
       items,
-      series: buildMatchSeries(resolved.ascMatches, config.playerId, resolved.dailyStats),
+      series: buildMatchSeries(resolved.ascMatches, pid.value, resolved.dailyStats),
     };
     return c.json(response);
   });
@@ -828,6 +1012,9 @@ export function createApp(deps: ServerDependencies): Hono {
   // --- milestones CRUD ---
 
   app.get('/api/milestones', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const rawGameType = c.req.query('gameType');
     let gameType: GameType | undefined;
     if (rawGameType !== undefined && rawGameType !== '') {
@@ -836,12 +1023,15 @@ export function createApp(deps: ServerDependencies): Hono {
       }
       gameType = rawGameType;
     }
-    const items = repo.listMilestones(gameType);
+    const items = dbManager.withPlayerRepo(pid.value, (repo) => repo.listMilestones(gameType));
     const response: MilestonesResponse = { items };
     return c.json(response);
   });
 
   app.post('/api/milestones', async (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     let body: unknown;
     try {
       body = await c.req.json();
@@ -852,11 +1042,16 @@ export function createApp(deps: ServerDependencies): Hono {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues.map((i) => i.message).join(', ') }, 400);
     }
-    const created = repo.createMilestone(parsed.data);
+    const created = dbManager.withPlayerRepo(pid.value, (repo) =>
+      repo.createMilestone(parsed.data),
+    );
     return c.json(created, 201);
   });
 
   app.put('/api/milestones/:id', async (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) {
       return c.json({ error: '不正な ID です' }, 400);
@@ -871,7 +1066,9 @@ export function createApp(deps: ServerDependencies): Hono {
     if (!parsed.success) {
       return c.json({ error: parsed.error.issues.map((i) => i.message).join(', ') }, 400);
     }
-    const updated = repo.updateMilestone(id, parsed.data);
+    const updated = dbManager.withPlayerRepo(pid.value, (repo) =>
+      repo.updateMilestone(id, parsed.data),
+    );
     if (!updated) {
       return c.json({ error: '指定されたマイルストーンが見つかりません' }, 404);
     }
@@ -879,11 +1076,14 @@ export function createApp(deps: ServerDependencies): Hono {
   });
 
   app.delete('/api/milestones/:id', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) {
       return c.json({ error: '不正な ID です' }, 400);
     }
-    const deleted = repo.deleteMilestone(id);
+    const deleted = dbManager.withPlayerRepo(pid.value, (repo) => repo.deleteMilestone(id));
     if (!deleted) {
       return c.json({ error: '指定されたマイルストーンが見つかりません' }, 404);
     }
@@ -893,13 +1093,20 @@ export function createApp(deps: ServerDependencies): Hono {
   // --- sync status / manual run ---
 
   app.get('/api/sync/status', (c) => {
-    const response: SyncStatusResponse = {
-      isRunning: isSyncRunning,
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
+    const statusData = dbManager.withPlayerRepo(pid.value, (repo) => ({
       latestByGameType: {
         pl4: repo.getLatestSyncLog('pl4'),
         pl3: repo.getLatestSyncLog('pl3'),
       },
       recentLogs: repo.listSyncLogs(20),
+    }));
+
+    const response: SyncStatusResponse = {
+      isRunning: isSyncRunning,
+      ...statusData,
     };
     return c.json(response);
   });
@@ -910,35 +1117,55 @@ export function createApp(deps: ServerDependencies): Hono {
     }
 
     let targetGameTypes: readonly GameType[] = config.enabledGameTypes;
+    let bodyPlayerId: string | undefined;
     const contentType = c.req.header('content-type') ?? '';
     if (contentType.includes('application/json')) {
       try {
-        const body = (await c.req.json()) as { gameType?: string };
+        const body = (await c.req.json()) as { gameType?: string; playerId?: number | string };
         if (body.gameType) {
           if (!isGameType(body.gameType)) {
             return c.json({ error: `不正な gameType です: "${body.gameType}"` }, 400);
           }
           targetGameTypes = [body.gameType];
         }
+        if (body.playerId !== undefined && body.playerId !== null) {
+          bodyPlayerId = String(body.playerId);
+        }
       } catch {
         // 空ボディは無視してデフォルトを使用
       }
     }
 
+    const pid = parsePlayerIdParam(
+      bodyPlayerId ?? c.req.query('playerId'),
+      config.playerId,
+      dbManager,
+    );
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
     isSyncRunning = true;
+    runningSyncPlayerId = pid.value;
     try {
-      const results = [];
-      for (const gameType of targetGameTypes) {
-        const result = await syncGameType(repo, client, config.playerId, gameType);
-        results.push(result);
-        if (result.status === 'rate_limited') {
-          break;
+      const results = await dbManager.withPlayerRepoAsync(pid.value, async (repo) => {
+        const list = [];
+        for (const gameType of targetGameTypes) {
+          const result = await syncGameType(repo, client, pid.value, gameType);
+          list.push(result);
+          if (result.status === 'rate_limited') {
+            break;
+          }
         }
+        return list;
+      });
+      if (!dbManager.isSelfPlayer(pid.value)) {
+        dbManager.syncNicknameFromMatches(pid.value);
+        dbManager.refreshIndexFile();
       }
       const response: SyncRunResponse = { results };
       return c.json(response);
     } finally {
       isSyncRunning = false;
+      runningSyncPlayerId = null;
     }
   });
 
