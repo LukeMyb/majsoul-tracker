@@ -63,8 +63,13 @@ export type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './a
 export { buildPaifuUrl, computeBasicDiff, computeExtendedDiff } from './api.js';
 export type {
   BasicStatsDiff,
+  CollectorJobProgress,
+  CollectorJobSnapshot,
+  CollectorJobStatus,
+  CollectorJobType,
   CompareResponse,
   ConfigResponse,
+  CurrentJobResponse,
   ExtendedStatsDiff,
   GameTypeDateRange,
   MatchesResponse,

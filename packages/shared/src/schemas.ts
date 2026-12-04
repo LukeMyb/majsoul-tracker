@@ -149,7 +149,7 @@ export interface Milestone {
 }
 
 export type SyncRunType = 'sync' | 'backfill';
-export type SyncStatus = 'success' | 'no_update' | 'rate_limited' | 'error';
+export type SyncStatus = 'success' | 'no_update' | 'rate_limited' | 'error' | 'cancelled';
 
 export interface SyncLog {
   readonly id: number;

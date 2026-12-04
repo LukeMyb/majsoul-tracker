@@ -9,7 +9,13 @@ import {
   PlayerStatsSchema,
   toJstDateString,
 } from '@majsoul-tracker/shared';
-import type { GameType, ModeId, PlayerRecord, SyncStatus } from '@majsoul-tracker/shared';
+import type {
+  CollectorJobProgress,
+  GameType,
+  ModeId,
+  PlayerRecord,
+  SyncStatus,
+} from '@majsoul-tracker/shared';
 import { AMAE_EPOCH_START_MS } from '../api/client.js';
 import type { AmaeApiClient, AmaeApiResponse } from '../api/client.js';
 import type { MatchUpsertInput, TrackerRepository } from '../db/repository.js';
@@ -39,6 +45,8 @@ export interface BackfillOptions {
   readonly fromDateJst?: string;
   readonly force?: boolean;
   readonly skipRecords?: boolean;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: CollectorJobProgress) => void;
 }
 
 const RECORDS_PAGE_LIMIT = 100;
@@ -382,7 +390,43 @@ export async function backfillGameType(
     `[backfill:${gameType}] 開始 (from=${options.fromDateJst ?? '全期間'}, force=${force}, skipRecords=${skipRecords})`,
   );
 
+  const emitProgress = (progress: CollectorJobProgress) => {
+    options.onProgress?.(progress);
+  };
+
+  emitProgress({
+    gameType,
+    phase: 'records',
+    fetchedMatches: 0,
+    newMatches: 0,
+    processedDays: 0,
+    totalDays: 0,
+    skippedDays: 0,
+    message: '対局履歴を取得中...',
+  });
+
   while (!skipRecords && cursorEndMs >= startMs) {
+    if (options.signal?.aborted) {
+      const msg = `中断されました（対局 ${totalNewMatches} 件を保存済み）`;
+      repo.insertSyncLog({
+        gameType,
+        runType: 'backfill',
+        status: 'cancelled',
+        newMatchesCount: totalNewMatches,
+        updatedDaysCount: 0,
+        message: msg,
+      });
+      logger.warn(`[backfill:${gameType}] ${msg}`);
+      return {
+        gameType,
+        status: 'cancelled',
+        newMatchesCount: totalNewMatches,
+        updatedDaysCount: 0,
+        skippedDaysCount: 0,
+        message: msg,
+      };
+    }
+
     pageCount += 1;
     const res = await client.fetchPlayerRecords(gameType, {
       playerId,
@@ -462,6 +506,16 @@ export async function backfillGameType(
     logger.info(
       `[backfill:${gameType}] records page ${pageCount}: ${page.length} 件取得 (累計 ${totalFetchedMatches} 件 / 新規 ${totalNewMatches} 件)`,
     );
+    emitProgress({
+      gameType,
+      phase: 'records',
+      fetchedMatches: totalFetchedMatches,
+      newMatches: totalNewMatches,
+      processedDays: 0,
+      totalDays: 0,
+      skippedDays: 0,
+      message: `対局履歴を取得中 (${totalFetchedMatches} 件取得 / 新規 ${totalNewMatches} 件)`,
+    });
 
     if (page.length < RECORDS_PAGE_LIMIT) {
       break;
@@ -482,15 +536,67 @@ export async function backfillGameType(
   let updatedDaysCount = 0;
   let skippedDaysCount = 0;
 
+  emitProgress({
+    gameType,
+    phase: 'daily_stats',
+    fetchedMatches: totalFetchedMatches,
+    newMatches: totalNewMatches,
+    processedDays: 0,
+    totalDays: dayModes.length,
+    skippedDays: 0,
+    message: `日別スタッツ取得準備中 (0/${dayModes.length})`,
+  });
+
   for (const [idx, item] of dayModes.entries()) {
+    if (options.signal?.aborted) {
+      const msg = `中断されました（新規対局 ${totalNewMatches} 件、日別スタッツ ${updatedDaysCount}/${dayModes.length} 件更新）`;
+      repo.insertSyncLog({
+        gameType,
+        runType: 'backfill',
+        status: 'cancelled',
+        newMatchesCount: totalNewMatches,
+        updatedDaysCount,
+        message: msg,
+      });
+      logger.warn(`[backfill:${gameType}] ${msg}`);
+      return {
+        gameType,
+        status: 'cancelled',
+        newMatchesCount: totalNewMatches,
+        updatedDaysCount,
+        skippedDaysCount,
+        message: msg,
+      };
+    }
+
     if (!force && repo.hasDailyStats(gameType, item.dateJst, item.modeId)) {
       skippedDaysCount += 1;
+      emitProgress({
+        gameType,
+        phase: 'daily_stats',
+        fetchedMatches: totalFetchedMatches,
+        newMatches: totalNewMatches,
+        processedDays: idx + 1,
+        totalDays: dayModes.length,
+        skippedDays: skippedDaysCount,
+        message: `日別スタッツ確認中 (${idx + 1}/${dayModes.length})`,
+      });
       continue;
     }
 
     logger.info(
       `[backfill:${gameType}] daily_stats 取得 (${idx + 1}/${dayModes.length}): ${item.dateJst} mode=${item.modeId} (対局数=${item.matchCount})`,
     );
+    emitProgress({
+      gameType,
+      phase: 'daily_stats',
+      fetchedMatches: totalFetchedMatches,
+      newMatches: totalNewMatches,
+      processedDays: idx,
+      totalDays: dayModes.length,
+      skippedDays: skippedDaysCount,
+      message: `日別スタッツ取得中 (${idx + 1}/${dayModes.length}): ${item.dateJst}`,
+    });
 
     const statResult = await fetchAndSaveDailyStats(
       repo,
@@ -524,9 +630,29 @@ export async function backfillGameType(
     }
 
     updatedDaysCount += 1;
+    emitProgress({
+      gameType,
+      phase: 'daily_stats',
+      fetchedMatches: totalFetchedMatches,
+      newMatches: totalNewMatches,
+      processedDays: idx + 1,
+      totalDays: dayModes.length,
+      skippedDays: skippedDaysCount,
+      message: `日別スタッツ取得完了 (${idx + 1}/${dayModes.length}): ${item.dateJst}`,
+    });
   }
 
   const msg = `新規対局 ${totalNewMatches} 件、日別スタッツ ${updatedDaysCount} 件更新（既存スキップ ${skippedDaysCount} 件）`;
+  emitProgress({
+    gameType,
+    phase: 'done',
+    fetchedMatches: totalFetchedMatches,
+    newMatches: totalNewMatches,
+    processedDays: dayModes.length,
+    totalDays: dayModes.length,
+    skippedDays: skippedDaysCount,
+    message: msg,
+  });
   repo.insertSyncLog({
     gameType,
     runType: 'backfill',

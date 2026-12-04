@@ -157,7 +157,7 @@ export interface SyncStatusResponse {
 
 export interface SyncRunItemResult {
   readonly gameType: GameType;
-  readonly status: 'success' | 'no_update' | 'rate_limited' | 'error';
+  readonly status: 'success' | 'no_update' | 'rate_limited' | 'error' | 'cancelled';
   readonly newMatchesCount: number;
   readonly updatedDaysCount: number;
   readonly skippedDaysCount: number;
@@ -166,6 +166,45 @@ export interface SyncRunItemResult {
 
 export interface SyncRunResponse {
   readonly results: readonly SyncRunItemResult[];
+}
+
+export type CollectorJobType = 'sync' | 'backfill';
+export type CollectorJobStatus =
+  | 'running'
+  | 'completed'
+  | 'cancelled'
+  | 'rate_limited'
+  | 'error';
+
+export interface CollectorJobProgress {
+  readonly gameType: GameType;
+  readonly phase: 'records' | 'daily_stats' | 'done';
+  readonly fetchedMatches: number;
+  readonly newMatches: number;
+  readonly processedDays: number;
+  readonly totalDays: number;
+  readonly skippedDays: number;
+  readonly message: string;
+}
+
+export interface CollectorJobSnapshot {
+  readonly id: string;
+  readonly type: CollectorJobType;
+  readonly playerId: number;
+  readonly gameTypes: readonly GameType[];
+  readonly fromDateJst: string | null;
+  readonly status: CollectorJobStatus;
+  readonly cancelRequested: boolean;
+  readonly startedAt: string;
+  readonly finishedAt: string | null;
+  readonly progress: CollectorJobProgress | null;
+  readonly results: readonly SyncRunItemResult[];
+  readonly errorMessage: string | null;
+}
+
+export interface CurrentJobResponse {
+  readonly active: CollectorJobSnapshot | null;
+  readonly lastFinished: CollectorJobSnapshot | null;
 }
 
 export function buildPaifuUrl(uuid: string): string {

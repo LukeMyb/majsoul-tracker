@@ -12,6 +12,7 @@ import {
   computeBasicDiff,
   computeExtendedDiff,
   computeLuckSkillSnapshot,
+  daysAgoJst,
   extractPlayerLevel,
   getLevelPtSpec,
   getModeDefinition,
@@ -44,13 +45,14 @@ import type {
   TrendPoint,
   TrendsResponse,
 } from '@majsoul-tracker/shared';
-import { isValidPlayerId, syncGameType } from '@majsoul-tracker/collector';
+import { isValidPlayerId } from '@majsoul-tracker/collector';
 import type {
   AmaeApiClient,
   AppConfig,
   PlayerDbManager,
   TrackerRepository,
 } from '@majsoul-tracker/collector';
+import { JobManager } from './jobManager.js';
 
 export interface ServerDependencies {
   readonly config: AppConfig;
@@ -89,6 +91,16 @@ const playerCreateSchema = z.object({
 const playerUpdateSchema = z.object({
   name: z.string().trim().max(80).optional(),
   memo: z.string().max(500).optional(),
+});
+
+const backfillRequestSchema = z.object({
+  from: z
+    .string()
+    .regex(DATE_JST_REGEX, 'from は YYYY-MM-DD 形式で指定してください')
+    .optional(),
+  recentDays: z.coerce.number().int().min(1).max(3650).optional(),
+  gameTypes: z.array(z.enum(['pl3', 'pl4'])).min(1).optional(),
+  force: z.boolean().optional(),
 });
 
 function parsePlayerIdParam(
@@ -464,8 +476,7 @@ function buildMatchSeries(
 export function createApp(deps: ServerDependencies): Hono {
   const { config, dbManager, client } = deps;
   const app = new Hono();
-  let isSyncRunning = false;
-  let runningSyncPlayerId: number | null = null;
+  const jobManager = new JobManager(dbManager, client);
 
   app.use('/api/*', cors());
 
@@ -538,14 +549,70 @@ export function createApp(deps: ServerDependencies): Hono {
     if (dbManager.isSelfPlayer(targetId)) {
       return c.json({ error: '自分自身のデータベースは削除できません' }, 400);
     }
-    if (isSyncRunning && runningSyncPlayerId === targetId) {
-      return c.json({ error: '同期実行中のプレイヤーは削除できません。完了までお待ちください。' }, 409);
+    if (jobManager.getRunningPlayerId() === targetId) {
+      return c.json({ error: '同期または取得処理を実行中のプレイヤーは削除できません。完了または中断後にお試しください。' }, 409);
     }
     const deleted = dbManager.deletePlayer(targetId);
     if (!deleted) {
       return c.json({ error: `プレイヤーID ${targetId} のデータベースが見つかりません` }, 404);
     }
     return c.json({ deleted: true });
+  });
+
+  app.post('/api/players/:playerId/backfill', async (c) => {
+    const pid = parsePlayerIdParam(
+      c.req.param('playerId'),
+      config.playerId,
+      dbManager,
+      'playerId',
+    );
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
+    if (jobManager.isRunning()) {
+      return c.json({ error: '現在別の同期または取得処理を実行中です。完了までお待ちください。' }, 409);
+    }
+
+    let rawBody: unknown = {};
+    const contentType = c.req.header('content-type') ?? '';
+    if (contentType.includes('application/json')) {
+      try {
+        rawBody = await c.req.json();
+      } catch {
+        return c.json({ error: 'JSON ボディの解析に失敗しました' }, 400);
+      }
+    }
+
+    const parsed = backfillRequestSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.issues.map((i) => i.message).join(', ') }, 400);
+    }
+
+    const { from, recentDays, gameTypes, force } = parsed.data;
+    const fromDateJst =
+      from ?? (recentDays !== undefined ? daysAgoJst(recentDays - 1) : undefined);
+    const targetGameTypes: readonly GameType[] = gameTypes
+      ? [...new Set(gameTypes)]
+      : config.enabledGameTypes;
+
+    const snapshot = jobManager.startBackfill({
+      playerId: pid.value,
+      gameTypes: targetGameTypes,
+      fromDateJst,
+      force,
+    });
+    return c.json(snapshot, 202);
+  });
+
+  // --- jobs status / cancel ---
+
+  app.get('/api/jobs/current', (c) => c.json(jobManager.getStatus()));
+
+  app.post('/api/jobs/current/cancel', (c) => {
+    const cancelled = jobManager.cancelCurrentJob();
+    if (!cancelled) {
+      return c.json({ error: '現在実行中のジョブはありません' }, 404);
+    }
+    return c.json(cancelled);
   });
 
   app.get('/api/config', (c) => {
@@ -1105,15 +1172,15 @@ export function createApp(deps: ServerDependencies): Hono {
     }));
 
     const response: SyncStatusResponse = {
-      isRunning: isSyncRunning,
+      isRunning: jobManager.isRunning(),
       ...statusData,
     };
     return c.json(response);
   });
 
   app.post('/api/sync/run', async (c) => {
-    if (isSyncRunning) {
-      return c.json({ error: '現在同期処理を実行中です。完了までお待ちください。' }, 409);
+    if (jobManager.isRunning()) {
+      return c.json({ error: '現在同期または取得処理を実行中です。完了までお待ちください。' }, 409);
     }
 
     let targetGameTypes: readonly GameType[] = config.enabledGameTypes;
@@ -1143,30 +1210,9 @@ export function createApp(deps: ServerDependencies): Hono {
     );
     if (!pid.ok) return c.json({ error: pid.error }, pid.status);
 
-    isSyncRunning = true;
-    runningSyncPlayerId = pid.value;
-    try {
-      const results = await dbManager.withPlayerRepoAsync(pid.value, async (repo) => {
-        const list = [];
-        for (const gameType of targetGameTypes) {
-          const result = await syncGameType(repo, client, pid.value, gameType);
-          list.push(result);
-          if (result.status === 'rate_limited') {
-            break;
-          }
-        }
-        return list;
-      });
-      if (!dbManager.isSelfPlayer(pid.value)) {
-        dbManager.syncNicknameFromMatches(pid.value);
-        dbManager.refreshIndexFile();
-      }
-      const response: SyncRunResponse = { results };
-      return c.json(response);
-    } finally {
-      isSyncRunning = false;
-      runningSyncPlayerId = null;
-    }
+    const results = await jobManager.runSync(pid.value, targetGameTypes);
+    const response: SyncRunResponse = { results };
+    return c.json(response);
   });
 
   return app;

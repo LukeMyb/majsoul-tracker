@@ -10,8 +10,10 @@ import {
 } from '@majsoul-tracker/collector';
 import type { AppConfig, SqliteDatabase } from '@majsoul-tracker/collector';
 import type {
+  CollectorJobSnapshot,
   CompareResponse,
   ConfigResponse,
+  CurrentJobResponse,
   LuckSkillResponse,
   MatchesResponse,
   Milestone,
@@ -511,5 +513,126 @@ describe('server REST API', () => {
     expect((await app.request(`/api/players/${mockConfig.playerId}`, { method: 'DELETE' })).status).toBe(400);
     expect((await app.request(`/api/players/${guestId}`, { method: 'DELETE' })).status).toBe(200);
     expect((await app.request(`/api/overview?playerId=${guestId}`)).status).toBe(404);
+  });
+
+  it('POST /api/players/:id/backfill runs asynchronously, enforces single-job lock, and supports cancel', async () => {
+    const guestId = 20000123;
+    dbManager.ensurePlayer({ playerId: guestId });
+
+    let releaseStatsFetch!: () => void;
+    const statsGate = new Promise<void>((resolve) => {
+      releaseStatsFetch = resolve;
+    });
+
+    const mockClient = {
+      async fetchPlayerRecords() {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          rateLimited: false,
+          serverError: false,
+          networkError: false,
+          url: 'https://example.com/records',
+          rawText: '[]',
+          data: [
+            {
+              modeId: 24,
+              uuid: 'bf-u1',
+              startTime: Math.floor(Date.now() / 1000) - 3600,
+              endTime: Math.floor(Date.now() / 1000) - 2800,
+              players: [
+                { accountId: guestId, nickname: 'バックフィル雀士', level: 20401, score: 50000, gradingScore: 150 },
+                { accountId: 1, nickname: 'B', level: 20401, score: 30000, gradingScore: 0 },
+                { accountId: 2, nickname: 'C', level: 20401, score: 25000, gradingScore: -100 },
+              ],
+            },
+          ],
+        };
+      },
+      async fetchPlayerStats() {
+        await statsGate;
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          rateLimited: false,
+          serverError: false,
+          networkError: false,
+          url: 'https://example.com/stats',
+          rawText: '{}',
+          data: {
+            count: 1,
+            rank_rates: [1, 0, 0],
+            rank_avg_score: [50000, null, null],
+            avg_rank: 1,
+            negative_rate: 0,
+            id: guestId,
+          },
+        };
+      },
+      async fetchPlayerExtendedStats() {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          rateLimited: false,
+          serverError: false,
+          networkError: false,
+          url: 'https://example.com/ext',
+          rawText: '{}',
+          data: {
+            count: 10,
+            和牌率: 0.3,
+            放铳率: 0.1,
+          },
+        };
+      },
+    } as unknown as AmaeApiClient;
+
+    const app = createApp({ config: mockConfig, dbManager, client: mockClient });
+
+    // バックフィル開始 -> 202
+    const startRes = await app.request(`/api/players/${guestId}/backfill`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ gameTypes: ['pl3'], recentDays: 30 }),
+    });
+    expect(startRes.status).toBe(202);
+    const started = (await startRes.json()) as CollectorJobSnapshot;
+    expect(started.status).toBe('running');
+    expect(started.playerId).toBe(guestId);
+
+    // 実行中の二重開始は 409、実行中プレイヤー削除も 409
+    const dupStart = await app.request(`/api/players/${guestId}/backfill`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ gameTypes: ['pl3'] }),
+    });
+    expect(dupStart.status).toBe(409);
+
+    const delWhileRunning = await app.request(`/api/players/${guestId}`, { method: 'DELETE' });
+    expect(delWhileRunning.status).toBe(409);
+
+    // ゲート解放して完了待ち
+    releaseStatsFetch();
+    let statusBody: CurrentJobResponse | null = null;
+    for (let i = 0; i < 40; i += 1) {
+      statusBody = (await (await app.request('/api/jobs/current')).json()) as CurrentJobResponse;
+      if (statusBody.active === null) break;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+
+    expect(statusBody?.active).toBeNull();
+    expect(statusBody?.lastFinished?.status).toBe('completed');
+    expect(statusBody?.lastFinished?.results[0]?.newMatchesCount).toBe(1);
+
+    // ニックネームが自動補完されていること
+    const summary = dbManager.getPlayerSummary(guestId);
+    expect(summary?.name).toBe('バックフィル雀士');
+
+    // 未実行時のキャンセルは 404
+    const cancelIdle = await app.request('/api/jobs/current/cancel', { method: 'POST' });
+    expect(cancelIdle.status).toBe(404);
   });
 });
