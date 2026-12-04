@@ -214,6 +214,7 @@ interface BreakdownSlice {
 
 const BREAKDOWN_COLORS = {
   riichi: '#38bdf8',
+  riichiInstant: '#fb7185',
   call: '#a78bfa',
   dama: '#f59e0b',
 } as const;
@@ -888,6 +889,61 @@ export function DashboardView({
     };
   }, [overview]);
 
+  const dealInSelfStateBreakdown = useMemo(() => {
+    const ext = overview?.extended;
+    const estDealIns =
+      ext && ext.roundCount > 0 && ext.dealInRate !== null
+        ? Math.round(ext.roundCount * ext.dealInRate)
+        : 0;
+
+    if (
+      !ext ||
+      estDealIns <= 0 ||
+      ext.dealInWhileRiichiRate === null ||
+      ext.dealInWhileCallRate === null
+    ) {
+      const emptySlices: readonly BreakdownSlice[] = [
+        { label: '立直（宣言牌）', count: 0, color: BREAKDOWN_COLORS.riichiInstant },
+        { label: '立直（宣言牌除く）', count: 0, color: BREAKDOWN_COLORS.riichi },
+        { label: '副露', count: 0, color: BREAKDOWN_COLORS.call },
+        { label: '門前', count: 0, color: BREAKDOWN_COLORS.dama },
+      ];
+      return {
+        slices: emptySlices,
+        total: 0,
+        option: buildBreakdownPieOption(emptySlices, 0, '放銃'),
+      };
+    }
+
+    const riichiTotalCount = Math.round(estDealIns * ext.dealInWhileRiichiRate);
+    const nonInstantRatio =
+      ext.riichiDealInRate !== null &&
+      ext.riichiDealInRate > 0 &&
+      ext.riichiNonInstantDealInRate !== null
+        ? Math.min(1, Math.max(0, ext.riichiNonInstantDealInRate / ext.riichiDealInRate))
+        : 0;
+    const riichiNonInstantCount = Math.round(riichiTotalCount * nonInstantRatio);
+    const riichiInstantCount = Math.max(0, riichiTotalCount - riichiNonInstantCount);
+    const callCount = Math.round(estDealIns * ext.dealInWhileCallRate);
+    const menzenCount = Math.max(
+      0,
+      estDealIns - riichiInstantCount - riichiNonInstantCount - callCount,
+    );
+
+    const slices: readonly BreakdownSlice[] = [
+      { label: '立直（宣言牌）', count: riichiInstantCount, color: BREAKDOWN_COLORS.riichiInstant },
+      { label: '立直（宣言牌除く）', count: riichiNonInstantCount, color: BREAKDOWN_COLORS.riichi },
+      { label: '副露', count: callCount, color: BREAKDOWN_COLORS.call },
+      { label: '門前', count: menzenCount, color: BREAKDOWN_COLORS.dama },
+    ];
+    const total = slices.reduce((acc, s) => acc + s.count, 0);
+    return {
+      slices,
+      total,
+      option: buildBreakdownPieOption(slices, total, '放銃'),
+    };
+  }, [overview]);
+
   if (loading && !overview) {
     return (
       <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
@@ -1095,7 +1151,7 @@ export function DashboardView({
       </section>
 
       {/* 2. 和了・放銃の内訳（円グラフ） */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         {[
           {
             id: 'win',
@@ -1108,6 +1164,12 @@ export function DashboardView({
             title: '放銃相手内訳（立直・副露・ダマ）',
             emptyText: '対象期間の放銃データがありません',
             data: dealInBreakdown,
+          },
+          {
+            id: 'dealin-self',
+            title: '放銃時の自分の状態',
+            emptyText: '対象期間の放銃データがありません',
+            data: dealInSelfStateBreakdown,
           },
         ].map(({ id, title, emptyText, data }) => (
           <div key={id} className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
@@ -1123,9 +1185,9 @@ export function DashboardView({
                 {emptyText}
               </div>
             ) : (
-              <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[190px_1fr]">
-                <EChart option={data.option} height={180} />
-                <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[156px_1fr]">
+                <EChart option={data.option} height={168} />
+                <div className="space-y-2.5 text-xs">
                   {data.slices.map((slice) => {
                     const ratio = data.total > 0 ? slice.count / data.total : 0;
                     const widthPct = Math.min(100, ratio * 100);
