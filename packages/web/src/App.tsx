@@ -55,7 +55,7 @@ interface TabRangeFilter {
   readonly rangeMode: RangeMode;
   readonly from: string;
   readonly to: string;
-  readonly recentMatches: number;
+  readonly recentMatches: number | null;
   readonly skipMatches: number;
 }
 
@@ -92,7 +92,7 @@ function parseTabRangeFilter(raw: unknown): TabRangeFilter | undefined {
   const rangeMode = parseRangeMode(obj.rangeMode);
   const from = parseDateString(obj.from);
   const to = parseDateString(obj.to);
-  const recentMatches = parsePositiveInt(obj.recentMatches);
+  const recentMatches = obj.recentMatches === null ? null : parsePositiveInt(obj.recentMatches);
   const skipMatches = obj.skipMatches === undefined ? 0 : parseNonNegativeInt(obj.skipMatches);
   if (
     rangeMode === undefined ||
@@ -415,10 +415,16 @@ export default function App() {
     setAllMilestones(all.items);
   }, []);
 
+  const dashboardFrom = dashboardRange.rangeMode === 'date' ? dashboardRange.from : '';
+  const dashboardTo = dashboardRange.rangeMode === 'date' ? dashboardRange.to : '';
   const dashboardRecent = dashboardRange.rangeMode === 'count' ? dashboardRange.recentMatches : null;
   const dashboardSkip = dashboardRange.rangeMode === 'count' ? dashboardRange.skipMatches : 0;
+  const trendsFrom = trendsRange.rangeMode === 'date' ? trendsRange.from : '';
+  const trendsTo = trendsRange.rangeMode === 'date' ? trendsRange.to : '';
   const trendsRecent = trendsRange.rangeMode === 'count' ? trendsRange.recentMatches : null;
   const trendsSkip = trendsRange.rangeMode === 'count' ? trendsRange.skipMatches : 0;
+  const luckSkillFrom = luckSkillRange.rangeMode === 'date' ? luckSkillRange.from : '';
+  const luckSkillTo = luckSkillRange.rangeMode === 'date' ? luckSkillRange.to : '';
   const luckSkillRecent = luckSkillRange.rangeMode === 'count' ? luckSkillRange.recentMatches : null;
   const luckSkillSkip = luckSkillRange.rangeMode === 'count' ? luckSkillRange.skipMatches : 0;
 
@@ -428,8 +434,8 @@ export default function App() {
       fetchOverview({
         playerId: activePlayerId,
         gameType,
-        from: dashboardRange.from,
-        to: dashboardRange.to,
+        from: dashboardFrom,
+        to: dashboardTo,
         recent: dashboardRecent,
         skip: dashboardSkip,
         modeIds: selectedModes,
@@ -437,8 +443,8 @@ export default function App() {
       fetchMatches({
         playerId: activePlayerId,
         gameType,
-        from: dashboardRange.from,
-        to: dashboardRange.to,
+        from: dashboardFrom,
+        to: dashboardTo,
         recent: dashboardRecent,
         skip: dashboardSkip,
         modeIds: selectedModes,
@@ -467,8 +473,8 @@ export default function App() {
   }, [
     activePlayerId,
     gameType,
-    dashboardRange.from,
-    dashboardRange.to,
+    dashboardFrom,
+    dashboardTo,
     dashboardRecent,
     dashboardSkip,
     selectedModes,
@@ -544,7 +550,7 @@ export default function App() {
     updateCurrentTabRange((prev) => ({ ...prev, from: nextFrom, to: nextTo, skipMatches: 0 }));
   };
 
-  const handleChangeRecentMatches = (count: number) => {
+  const handleChangeRecentMatches = (count: number | null) => {
     updateCurrentTabRange((prev) => ({ ...prev, recentMatches: count, skipMatches: 0 }));
   };
 
@@ -574,7 +580,7 @@ export default function App() {
   );
 
   const handleApplyMatchCountRangeToAllTabs = useCallback(
-    (nextRecent: number, nextSkip: number) => {
+    (nextRecent: number | null, nextSkip: number) => {
       setStoredRangeFiltersByTab((prev) => {
         const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
         for (const tab of RANGE_FILTER_TABS) {
@@ -594,9 +600,9 @@ export default function App() {
   );
 
   const isDashboardRangeFiltered =
-    dashboardRange.rangeMode === 'count' ||
-    dashboardRange.from !== '' ||
-    dashboardRange.to !== '';
+    dashboardRange.rangeMode === 'count'
+      ? dashboardRange.recentMatches !== null || dashboardRange.skipMatches > 0
+      : dashboardRange.from !== '' || dashboardRange.to !== '';
 
   const handleChangeModes = (nextModes: readonly ModeId[]) => {
     setSelectedModesByGameType((prev) => ({
@@ -790,8 +796,8 @@ export default function App() {
           <TrendsView
             playerId={activePlayerId}
             gameType={gameType}
-            from={trendsRange.from}
-            to={trendsRange.to}
+            from={trendsFrom}
+            to={trendsTo}
             recent={trendsRecent}
             skip={trendsSkip}
             selectedModes={selectedModes}
@@ -803,8 +809,8 @@ export default function App() {
           <LuckSkillView
             playerId={activePlayerId}
             gameType={gameType}
-            from={luckSkillRange.from}
-            to={luckSkillRange.to}
+            from={luckSkillFrom}
+            to={luckSkillTo}
             recent={luckSkillRecent}
             skip={luckSkillSkip}
             selectedModes={selectedModes}

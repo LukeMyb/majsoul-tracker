@@ -42,7 +42,7 @@ interface DashboardViewProps {
   readonly skipMatches?: number;
   readonly isRangeFiltered?: boolean;
   readonly onApplyDateRange?: (from: string, to: string) => void;
-  readonly onApplyMatchCountRange?: (recent: number, skip: number) => void;
+  readonly onApplyMatchCountRange?: (recent: number | null, skip: number) => void;
 }
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
@@ -1451,10 +1451,16 @@ export function DashboardView({
               ) : (
                 <span />
               )}
-              {isRangeFiltered && onApplyDateRange && (
+              {isRangeFiltered && (isCountMode ? onApplyMatchCountRange : onApplyDateRange) && (
                 <button
                   type="button"
-                  onClick={() => onApplyDateRange('', '')}
+                  onClick={() => {
+                    if (isCountMode && onApplyMatchCountRange) {
+                      onApplyMatchCountRange(null, 0);
+                    } else if (onApplyDateRange) {
+                      onApplyDateRange('', '');
+                    }
+                  }}
                   className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
                 >
                   <RotateCcw className="h-3 w-3" />

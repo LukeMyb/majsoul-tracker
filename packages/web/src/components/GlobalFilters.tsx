@@ -12,9 +12,9 @@ interface GlobalFiltersProps {
   readonly from: string;
   readonly to: string;
   readonly onChangeRange: (from: string, to: string) => void;
-  readonly recentMatches: number;
+  readonly recentMatches: number | null;
   readonly skipMatches?: number;
-  readonly onChangeRecentMatches: (count: number) => void;
+  readonly onChangeRecentMatches: (count: number | null) => void;
   readonly onResetSkipMatches?: () => void;
   readonly selectedModes: readonly ModeId[];
   readonly onChangeModes: (modes: readonly ModeId[]) => void;
@@ -41,7 +41,7 @@ export function GlobalFilters({
   showDateRange = true,
 }: GlobalFiltersProps) {
   const [editingCount, setEditingCount] = useState<string | null>(null);
-  const countInput = editingCount ?? String(recentMatches);
+  const countInput = editingCount ?? (recentMatches === null ? '' : String(recentMatches));
   const modeDefs = getModesForGameType(gameType);
   const allModeIds = modeDefs.map((m) => m.id);
   const eastModeIds = modeDefs.filter((m) => m.length === 'east').map((m) => m.id);
@@ -50,7 +50,7 @@ export function GlobalFilters({
   const today = todayJst();
   const thisMonthStart = `${today.slice(0, 7)}-01`;
 
-  const applyRecentPreset = (count: number) => {
+  const applyRecentPreset = (count: number | null) => {
     setEditingCount(null);
     onChangeRecentMatches(count);
   };
@@ -186,6 +186,17 @@ export function GlobalFilters({
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => applyRecentPreset(null)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      skipMatches === 0 && recentMatches === null
+                        ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                        : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    全期間
+                  </button>
                   {RECENT_PRESETS.map((cnt) => {
                     const active = skipMatches === 0 && recentMatches === cnt;
                     return (
@@ -211,10 +222,11 @@ export function GlobalFilters({
                     type="number"
                     min={1}
                     step={10}
+                    placeholder="全戦"
                     value={countInput}
                     onChange={(e) => handleCountInputChange(e.target.value)}
                     onBlur={handleCountInputBlur}
-                    className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none"
+                    className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
                   />
                   <span>戦</span>
                 </label>
