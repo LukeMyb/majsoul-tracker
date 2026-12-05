@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { CalendarRange, ChevronLeft, ChevronRight, ExternalLink, RotateCcw, X } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
-import { formatLevelLabel, GAME_TYPE_META, getLevelPtSpec } from '@majsoul-tracker/shared';
+import { formatLevelLabel, GAME_TYPE_META } from '@majsoul-tracker/shared';
 import type {
   GameType,
   MatchesResponse,
@@ -16,10 +16,17 @@ import {
   formatSignedInteger,
   formatSignedPercent,
 } from '../lib/format.js';
+import {
+  buildRankBoundaryLines,
+  buildRankColorPieces,
+  DEFAULT_PT_LINE_COLOR,
+  getLevelColor,
+} from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
 import { createEnumParser, parseBoolean, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
+import type { BrushIndexRange } from './EChart.js';
 
 interface DashboardViewProps {
   readonly gameType: GameType;
@@ -30,6 +37,8 @@ interface DashboardViewProps {
   readonly pageOffset: number;
   readonly pageLimit: number;
   readonly onChangePageOffset: (nextOffset: number) => void;
+  readonly isRangeFiltered?: boolean;
+  readonly onApplyDateRange?: (from: string, to: string) => void;
 }
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
@@ -92,81 +101,6 @@ function getDateGapLineStyle(gapDays: number): {
     color: `rgba(${r}, ${g}, ${b}, ${alpha})`,
     width,
   };
-}
-
-const DEFAULT_PT_LINE_COLOR = '#38bdf8';
-
-const LEVEL_TIER_META: Readonly<Record<number, { readonly label: string; readonly color: string }>> = {
-  1: { label: '初心', color: '#94a3b8' },
-  2: { label: '雀士', color: '#38bdf8' },
-  3: { label: '雀傑', color: '#facc15' },
-  4: { label: '雀豪', color: '#c86d2d' },
-  5: { label: '雀聖', color: '#e11d48' },
-  6: { label: '魂天', color: '#a855f7' },
-  7: { label: '魂天', color: '#a855f7' },
-};
-
-function getLevelTier(level: number | null | undefined): number | null {
-  if (typeof level !== 'number' || !Number.isInteger(level) || level <= 0) {
-    return null;
-  }
-  return Math.floor((level % 1000) / 100);
-}
-
-function getLevelColor(level: number | null | undefined): string {
-  const tier = getLevelTier(level);
-  if (tier === null) return DEFAULT_PT_LINE_COLOR;
-  return LEVEL_TIER_META[tier]?.color ?? DEFAULT_PT_LINE_COLOR;
-}
-
-interface VisualMapPiece {
-  readonly gte: number;
-  readonly lt?: number;
-  readonly lte?: number;
-  readonly color: string;
-}
-
-function buildRankColorPieces(
-  series: readonly { readonly level: number | null }[],
-): { pieces: VisualMapPiece[]; presentTiers: Array<{ label: string; color: string }> } {
-  if (series.length === 0) {
-    return { pieces: [], presentTiers: [] };
-  }
-
-  const colors: string[] = [];
-  const seenTierLabels = new Map<string, string>();
-  let hasAnyLevel = false;
-  let lastColor = DEFAULT_PT_LINE_COLOR;
-
-  for (const p of series) {
-    const tier = getLevelTier(p.level);
-    if (tier !== null && LEVEL_TIER_META[tier]) {
-      hasAnyLevel = true;
-      const meta = LEVEL_TIER_META[tier]!;
-      lastColor = meta.color;
-      if (!seenTierLabels.has(meta.label)) {
-        seenTierLabels.set(meta.label, meta.color);
-      }
-    }
-    colors.push(lastColor);
-  }
-
-  if (!hasAnyLevel) {
-    return { pieces: [], presentTiers: [] };
-  }
-
-  const pieces: VisualMapPiece[] = [];
-  let segStart = 0;
-  for (let i = 1; i < colors.length; i += 1) {
-    if (colors[i] !== colors[segStart]) {
-      pieces.push({ gte: segStart, lt: i, color: colors[segStart]! });
-      segStart = i;
-    }
-  }
-  pieces.push({ gte: segStart, lte: colors.length - 1, color: colors[segStart]! });
-
-  const presentTiers = [...seenTierLabels.entries()].map(([label, color]) => ({ label, color }));
-  return { pieces, presentTiers };
 }
 
 function formatMetric(value: number | null, fmt: MetricFormat): string {
@@ -291,6 +225,8 @@ export function DashboardView({
   pageOffset,
   pageLimit,
   onChangePageOffset,
+  isRangeFiltered = false,
+  onApplyDateRange,
 }: DashboardViewProps) {
   const [maWindow, setMaWindow] = usePersistedState<MaWindow>(
     'dashboard.maWindow',
@@ -312,6 +248,79 @@ export function DashboardView({
     true,
     parseBoolean,
   );
+  const [brushSelection, setBrushSelection] = useState<{
+    readonly range: BrushIndexRange;
+    readonly seriesRef: MatchesResponse['series'] | undefined;
+    readonly chartMode: ChartMode;
+  } | null>(null);
+  const [brushResetKey, setBrushResetKey] = useState(0);
+
+  const canBrushSelect = onApplyDateRange !== undefined && (matches?.series.length ?? 0) >= 2;
+
+  const brushRange =
+    brushSelection !== null &&
+    brushSelection.seriesRef === matches?.series &&
+    brushSelection.chartMode === chartMode
+      ? brushSelection.range
+      : null;
+
+  const handleBrushRangeChange = useCallback(
+    (range: BrushIndexRange | null) => {
+      if (!range) {
+        setBrushSelection(null);
+        return;
+      }
+      setBrushSelection({
+        range,
+        seriesRef: matches?.series,
+        chartMode,
+      });
+    },
+    [matches?.series, chartMode],
+  );
+
+  const handleClearBrush = useCallback(() => {
+    setBrushSelection(null);
+    setBrushResetKey((k) => k + 1);
+  }, []);
+
+  const brushPreview = useMemo(() => {
+    if (!brushRange) return null;
+    const series = matches?.series ?? [];
+    if (series.length < 2) return null;
+    const startIdx = Math.max(0, Math.min(series.length - 1, brushRange.startIndex));
+    const endIdx = Math.max(0, Math.min(series.length - 1, brushRange.endIndex));
+    const startPoint = series[startIdx];
+    const endPoint = series[endIdx];
+    if (!startPoint || !endPoint) return null;
+
+    const fromDate = startPoint.dateJst <= endPoint.dateJst ? startPoint.dateJst : endPoint.dateJst;
+    const toDate = startPoint.dateJst <= endPoint.dateJst ? endPoint.dateJst : startPoint.dateJst;
+    const matched = series.filter((p) => p.dateJst >= fromDate && p.dateJst <= toDate);
+    if (matched.length === 0) return null;
+
+    const totalGradingScore = matched.reduce((acc, p) => acc + p.gradingScore, 0);
+    const avgRank = matched.reduce((acc, p) => acc + p.rank, 0) / matched.length;
+    const startLevelLabel = formatLevelLabel(matched[0]?.level);
+    const endLevelLabel = formatLevelLabel(matched[matched.length - 1]?.level);
+
+    return {
+      fromDate,
+      toDate,
+      matchCount: matched.length,
+      totalGradingScore,
+      avgRank,
+      startLevelLabel,
+      endLevelLabel,
+    };
+  }, [brushRange, matches]);
+
+  const handleApplyBrushRange = useCallback(() => {
+    if (!brushPreview || !onApplyDateRange) return;
+    onApplyDateRange(brushPreview.fromDate, brushPreview.toDate);
+    setBrushSelection(null);
+    setBrushResetKey((k) => k + 1);
+  }, [brushPreview, onApplyDateRange]);
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
@@ -375,6 +384,29 @@ export function DashboardView({
 
   const chartOption = useMemo<EChartsCoreOption>(() => {
     const series = matches?.series ?? [];
+    const brushOption: Record<string, unknown> = canBrushSelect
+      ? {
+          toolbox: { show: false },
+          brush: {
+            toolbox: ['lineX'],
+            xAxisIndex: 0,
+            brushType: 'lineX',
+            brushMode: 'single',
+            transformable: true,
+            removeOnClick: true,
+            brushStyle: {
+              borderWidth: 1,
+              color: 'rgba(16, 185, 129, 0.16)',
+              borderColor: 'rgba(16, 185, 129, 0.8)',
+            },
+            outOfBrush: {
+              colorAlpha: 1,
+            },
+            throttleType: 'debounce',
+            throttleDelay: 50,
+          },
+        }
+      : {};
     const spansMultipleYears =
       series.length > 1 &&
       series[0]!.dateJst.slice(0, 4) !== series[series.length - 1]!.dateJst.slice(0, 4);
@@ -523,69 +555,18 @@ export function DashboardView({
         : [];
 
       // 段位推移モード用: 各段位の境界線とY軸レンジを構築
-      const rankBoundaryLines: Array<Record<string, unknown>> = [];
-      let rankYMin: number | undefined;
-      let rankYMax: number | undefined;
-
-      if (isRankProgress) {
-        const uniqueLevels = [
-          ...new Set(
-            series
-              .map((p) => p.level)
-              .filter((lv): lv is number => typeof lv === 'number' && lv > 0),
-          ),
-        ].sort((a, b) => a - b);
-
-        for (const lv of uniqueLevels) {
-          const spec = getLevelPtSpec(lv);
-          const lbl = formatLevelLabel(lv);
-          if (!spec || !lbl) continue;
-          const color = getLevelColor(lv);
-          if (rankYMin === undefined || spec.stackedBasePt < rankYMin) {
-            rankYMin = spec.stackedBasePt;
-          }
-          const topPt = spec.stackedBasePt + spec.maxPt;
-          if (rankYMax === undefined || topPt > rankYMax) {
-            rankYMax = topPt;
-          }
-          rankBoundaryLines.push({
-            yAxis: spec.stackedBasePt,
-            lineStyle: { color, type: 'dashed', width: 1, opacity: 0.45 },
-            label: {
-              show: true,
-              position: 'start',
-              formatter: `${lbl} (0pt)`,
-              color,
-              fontSize: 10,
-              distance: 8,
-            },
-          });
-        }
-
-        const topLv = uniqueLevels[uniqueLevels.length - 1];
-        if (topLv !== undefined) {
-          const topSpec = getLevelPtSpec(topLv);
-          const topLbl = formatLevelLabel(topLv);
-          if (topSpec && topLbl) {
-            rankBoundaryLines.push({
-              yAxis: topSpec.stackedBasePt + topSpec.maxPt,
-              lineStyle: { color: '#64748b', type: 'dashed', width: 1, opacity: 0.45 },
-              label: {
-                show: true,
-                position: 'start',
-                formatter: `${topLbl} 昇段`,
-                color: '#94a3b8',
-                fontSize: 10,
-                distance: 8,
-              },
-            });
-          }
-        }
-      }
+      const {
+        lines: rankBoundaryLines,
+        rankYMin,
+        rankYMax,
+      } = isRankProgress
+        ? buildRankBoundaryLines(series)
+        : { lines: [], rankYMin: undefined, rankYMax: undefined };
 
       const ptSeriesName = isRankProgress ? '段位推移' : '累積段位pt';
 
       return {
+        ...brushOption,
         backgroundColor: 'transparent',
         tooltip: {
           trigger: 'axis',
@@ -741,6 +722,7 @@ export function DashboardView({
     const pointBorderWidth = series.length <= 100 ? 2.5 : 1.8;
 
     return {
+      ...brushOption,
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
@@ -855,6 +837,7 @@ export function DashboardView({
     showDateMilestones,
     maWindow,
     chartMode,
+    canBrushSelect,
     meta.playerCount,
     meta.baseAvgRank,
   ]);
@@ -1362,12 +1345,99 @@ export function DashboardView({
             </p>
           )}
 
+        {brushPreview && onApplyDateRange ? (
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-200 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                <CalendarRange className="h-3.5 w-3.5" />
+                {brushPreview.fromDate === brushPreview.toDate
+                  ? brushPreview.fromDate
+                  : `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`}
+              </span>
+              <span className="text-slate-300">{formatInteger(brushPreview.matchCount)} 戦</span>
+              <span className="text-slate-400">
+                平均順位{' '}
+                <strong className="text-slate-100">{formatDecimal(brushPreview.avgRank, 2)}</strong>
+              </span>
+              <span className="text-slate-400">
+                段位pt{' '}
+                <strong
+                  className={
+                    brushPreview.totalGradingScore > 0
+                      ? 'text-emerald-300'
+                      : brushPreview.totalGradingScore < 0
+                        ? 'text-rose-300'
+                        : 'text-slate-200'
+                  }
+                >
+                  {formatSignedInteger(brushPreview.totalGradingScore)} pt
+                </strong>
+              </span>
+              {brushPreview.startLevelLabel && brushPreview.endLevelLabel && (
+                <span className="text-slate-400">
+                  {brushPreview.startLevelLabel === brushPreview.endLevelLabel
+                    ? brushPreview.startLevelLabel
+                    : `${brushPreview.startLevelLabel} → ${brushPreview.endLevelLabel}`}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleApplyBrushRange}
+                title="ダッシュボード・推移・運と実力の全タブにこの日付範囲を適用します"
+                className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                この期間で分析
+              </button>
+              <button
+                type="button"
+                onClick={handleClearBrush}
+                aria-label="選択範囲をクリア"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+              >
+                <X className="h-3.5 w-3.5" />
+                クリア
+              </button>
+            </div>
+          </div>
+        ) : (
+          (canBrushSelect || (isRangeFiltered && onApplyDateRange)) && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              {canBrushSelect ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <CalendarRange className="h-3.5 w-3.5 text-slate-500" />
+                  グラフ上をドラッグして期間を選択すると、全タブの分析期間に一括指定できます
+                </span>
+              ) : (
+                <span />
+              )}
+              {isRangeFiltered && onApplyDateRange && (
+                <button
+                  type="button"
+                  onClick={() => onApplyDateRange('', '')}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  全期間に戻す
+                </button>
+              )}
+            </div>
+          )
+        )}
+
         {(matches?.series.length ?? 0) === 0 ? (
           <div className="flex h-64 items-center justify-center text-sm text-slate-500">
             対象期間の対局データがありません
           </div>
         ) : (
-          <EChart option={chartOption} height={chartMode === 'rank' ? 160 : 300} />
+          <EChart
+            option={chartOption}
+            height={chartMode === 'rank' ? 160 : 300}
+            brushEnabled={canBrushSelect}
+            brushResetKey={brushResetKey}
+            onBrushRangeChange={handleBrushRangeChange}
+          />
         )}
       </section>
 

@@ -530,6 +530,31 @@ export default function App() {
     updateCurrentTabRange((prev) => ({ ...prev, recentMatches: count }));
   };
 
+  const handleApplyDateRangeToAllTabs = useCallback(
+    (nextFrom: string, nextTo: string) => {
+      setStoredRangeFiltersByTab((prev) => {
+        const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
+        for (const tab of RANGE_FILTER_TABS) {
+          const base = prev[tab] ?? rangeFiltersByTab[tab];
+          next[tab] = {
+            ...base,
+            rangeMode: 'date',
+            from: nextFrom,
+            to: nextTo,
+          };
+        }
+        return next;
+      });
+      setPageOffset(0);
+    },
+    [rangeFiltersByTab, setStoredRangeFiltersByTab],
+  );
+
+  const isDashboardRangeFiltered =
+    dashboardRange.rangeMode === 'count' ||
+    dashboardRange.from !== '' ||
+    dashboardRange.to !== '';
+
   const handleChangeModes = (nextModes: readonly ModeId[]) => {
     setSelectedModesByGameType((prev) => ({
       ...prev,
@@ -697,6 +722,8 @@ export default function App() {
             pageOffset={pageOffset}
             pageLimit={PAGE_LIMIT}
             onChangePageOffset={setPageOffset}
+            isRangeFiltered={isDashboardRangeFiltered}
+            onApplyDateRange={handleApplyDateRangeToAllTabs}
           />
         )}
 

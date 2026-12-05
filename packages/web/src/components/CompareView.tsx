@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, Flag } from 'lucide-react';
-import { daysAgoJst, GAME_TYPE_META, todayJst } from '@majsoul-tracker/shared';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowRight, CalendarRange, Flag, X } from 'lucide-react';
+import type { EChartsCoreOption } from 'echarts';
+import { daysAgoJst, formatLevelLabel, GAME_TYPE_META, todayJst } from '@majsoul-tracker/shared';
 import type {
   CompareResponse,
   GameType,
+  MatchSeriesPoint,
   Milestone,
   ModeId,
 } from '@majsoul-tracker/shared';
-import { fetchCompare } from '../lib/api.js';
+import { fetchCompare, fetchMatches } from '../lib/api.js';
 import {
   formatDecimal,
   formatInteger,
@@ -16,6 +18,12 @@ import {
   formatSignedInteger,
   formatSignedPercent,
 } from '../lib/format.js';
+import {
+  buildRankBoundaryLines,
+  buildRankColorPieces,
+  DEFAULT_PT_LINE_COLOR,
+  getLevelColor,
+} from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { BetterDirection, MetricFormat } from '../lib/statsCatalog.js';
 import {
@@ -25,6 +33,8 @@ import {
   parsePositiveInt,
   usePersistedState,
 } from '../lib/storage.js';
+import { EChart } from './EChart.js';
+import type { BrushIndexRange } from './EChart.js';
 
 interface CompareViewProps {
   readonly playerId: number | null;
@@ -129,6 +139,367 @@ export function CompareView({
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [rankSeries, setRankSeries] = useState<readonly MatchSeriesPoint[]>([]);
+  const [brushSelection, setBrushSelection] = useState<{
+    readonly range: BrushIndexRange;
+    readonly seriesRef: readonly MatchSeriesPoint[];
+  } | null>(null);
+  const [brushResetKey, setBrushResetKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchMatches({
+      playerId,
+      gameType,
+      modeIds: selectedModes,
+      limit: 1,
+      offset: 0,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setRankSeries(res.series);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setRankSeries([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playerId, gameType, selectedModes]);
+
+  const canBrushSelect = rankSeries.length >= 2;
+  const brushRange =
+    brushSelection !== null && brushSelection.seriesRef === rankSeries
+      ? brushSelection.range
+      : null;
+
+  const handleBrushRangeChange = useCallback(
+    (range: BrushIndexRange | null) => {
+      if (!range) {
+        setBrushSelection(null);
+        return;
+      }
+      setBrushSelection({ range, seriesRef: rankSeries });
+    },
+    [rankSeries],
+  );
+
+  const handleClearBrush = useCallback(() => {
+    setBrushSelection(null);
+    setBrushResetKey((k) => k + 1);
+  }, []);
+
+  const brushPreview = useMemo(() => {
+    if (!brushRange || rankSeries.length < 2) return null;
+    const startIdx = Math.max(0, Math.min(rankSeries.length - 1, brushRange.startIndex));
+    const endIdx = Math.max(0, Math.min(rankSeries.length - 1, brushRange.endIndex));
+    const startPoint = rankSeries[startIdx];
+    const endPoint = rankSeries[endIdx];
+    if (!startPoint || !endPoint) return null;
+
+    const fromDate = startPoint.dateJst <= endPoint.dateJst ? startPoint.dateJst : endPoint.dateJst;
+    const toDate = startPoint.dateJst <= endPoint.dateJst ? endPoint.dateJst : startPoint.dateJst;
+    const matched = rankSeries.filter((p) => p.dateJst >= fromDate && p.dateJst <= toDate);
+    if (matched.length === 0) return null;
+
+    const totalGradingScore = matched.reduce((acc, p) => acc + p.gradingScore, 0);
+    const avgRank = matched.reduce((acc, p) => acc + p.rank, 0) / matched.length;
+    const startLevelLabel = formatLevelLabel(matched[0]?.level);
+    const endLevelLabel = formatLevelLabel(matched[matched.length - 1]?.level);
+
+    return {
+      fromDate,
+      toDate,
+      matchCount: matched.length,
+      totalGradingScore,
+      avgRank,
+      startLevelLabel,
+      endLevelLabel,
+    };
+  }, [brushRange, rankSeries]);
+
+  const handleApplyBrushToPeriod = useCallback(
+    (target: 'A' | 'B') => {
+      if (!brushPreview) return;
+      setCompareMode('date');
+      if (target === 'A') {
+        setFromA(brushPreview.fromDate);
+        setToA(brushPreview.toDate);
+      } else {
+        setFromB(brushPreview.fromDate);
+        setToB(brushPreview.toDate);
+      }
+      setBrushSelection(null);
+      setBrushResetKey((k) => k + 1);
+    },
+    [brushPreview, setCompareMode, setFromA, setToA, setFromB, setToB],
+  );
+
+  const { pieces: rankColorPieces, presentTiers: presentRankTiers } = useMemo(
+    () => buildRankColorPieces(rankSeries),
+    [rankSeries],
+  );
+
+  const rankChartOption = useMemo<EChartsCoreOption>(() => {
+    const series = rankSeries;
+    const spansMultipleYears =
+      series.length > 1 &&
+      series[0]!.dateJst.slice(0, 4) !== series[series.length - 1]!.dateJst.slice(0, 4);
+    const xLabels = series.map((p) =>
+      spansMultipleYears
+        ? `#${p.index} (${p.dateJst.slice(2).replaceAll('-', '/')})`
+        : `#${p.index} (${p.dateJst.slice(5)})`,
+    );
+
+    const hasRankProgress = series.some((p) => p.rankProgressPt !== null);
+    const { lines: rankBoundaryLines, rankYMin, rankYMax } = hasRankProgress
+      ? buildRankBoundaryLines(series)
+      : { lines: [], rankYMin: undefined, rankYMax: undefined };
+
+    const milestoneLines = milestones
+      .map((ms) => {
+        const idx = series.findIndex((p) => p.dateJst >= ms.dateJst);
+        if (idx === -1) return null;
+        return {
+          xAxis: idx,
+          name: `${ms.dateJst} ${ms.title}`,
+          label: {
+            formatter: ms.title,
+            color: '#fbbf24',
+            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+            padding: [2, 5],
+            borderRadius: 3,
+            fontSize: 10,
+          },
+          lineStyle: {
+            color: '#f59e0b',
+            type: 'dashed' as const,
+            width: 1.5,
+          },
+        };
+      })
+      .filter((v): v is NonNullable<typeof v> => v !== null);
+
+    // 現在の期間A・期間Bの範囲を markArea で可視化
+    const findDateIndexRange = (f: string, t: string): [number, number] | null => {
+      let first = -1;
+      let last = -1;
+      for (let i = 0; i < series.length; i += 1) {
+        const d = series[i]!.dateJst;
+        if (f && d < f) continue;
+        if (t && d > t) continue;
+        if (first === -1) first = i;
+        last = i;
+      }
+      return first !== -1 && last !== -1 ? [first, last] : null;
+    };
+
+    let rangeA: [number, number] | null = null;
+    let rangeB: [number, number] | null = null;
+    if (series.length > 0) {
+      if (compareMode === 'date') {
+        rangeA = findDateIndexRange(fromA, toA);
+        rangeB = findDateIndexRange(fromB, toB);
+      } else {
+        const total = series.length;
+        const bStart = Math.max(0, total - countB);
+        const bEnd = total - 1;
+        if (countB > 0 && bStart <= bEnd) {
+          rangeB = [bStart, bEnd];
+        }
+        const aEnd = bStart - 1;
+        if (aEnd >= 0) {
+          const aStart = allBeforeA ? 0 : Math.max(0, aEnd - countA + 1);
+          if (aStart <= aEnd) {
+            rangeA = [aStart, aEnd];
+          }
+        }
+      }
+    }
+
+    const markAreaData: Array<[Record<string, unknown>, Record<string, unknown>]> = [];
+    if (rangeA) {
+      markAreaData.push([
+        {
+          name: '期間 A',
+          xAxis: rangeA[0],
+          itemStyle: {
+            color: 'rgba(56, 189, 248, 0.14)',
+            borderColor: 'rgba(56, 189, 248, 0.45)',
+            borderWidth: 1,
+          },
+          label: {
+            show: true,
+            position: 'insideTopLeft',
+            color: '#7dd3fc',
+            backgroundColor: 'rgba(12, 74, 110, 0.85)',
+            padding: [2, 6],
+            borderRadius: 3,
+            fontSize: 10,
+            fontWeight: 600,
+          },
+        },
+        { xAxis: rangeA[1] },
+      ]);
+    }
+    if (rangeB) {
+      markAreaData.push([
+        {
+          name: '期間 B',
+          xAxis: rangeB[0],
+          itemStyle: {
+            color: 'rgba(16, 185, 129, 0.16)',
+            borderColor: 'rgba(16, 185, 129, 0.5)',
+            borderWidth: 1,
+          },
+          label: {
+            show: true,
+            position: 'insideTopRight',
+            color: '#6ee7b7',
+            backgroundColor: 'rgba(6, 78, 59, 0.85)',
+            padding: [2, 6],
+            borderRadius: 3,
+            fontSize: 10,
+            fontWeight: 600,
+          },
+        },
+        { xAxis: rangeB[1] },
+      ]);
+    }
+
+    return {
+      ...(canBrushSelect
+        ? {
+            toolbox: { show: false },
+            brush: {
+              toolbox: ['lineX'],
+              xAxisIndex: 0,
+              brushType: 'lineX',
+              brushMode: 'single',
+              transformable: true,
+              removeOnClick: true,
+              brushStyle: {
+                borderWidth: 1,
+                color: 'rgba(250, 204, 21, 0.16)',
+                borderColor: 'rgba(250, 204, 21, 0.85)',
+              },
+              outOfBrush: { colorAlpha: 1 },
+              throttleType: 'debounce',
+              throttleDelay: 50,
+            },
+          }
+        : {}),
+      backgroundColor: 'transparent',
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: '#161b22',
+        borderColor: '#30363d',
+        textStyle: { color: '#e6edf3', fontSize: 12 },
+        formatter: (params: unknown) => {
+          const list = Array.isArray(params) ? params : [params];
+          const first = list[0] as { dataIndex?: number } | undefined;
+          const idx = first?.dataIndex;
+          if (typeof idx !== 'number') return '';
+          const point = series[idx];
+          if (!point) return '';
+
+          const levelLabel = formatLevelLabel(point.level);
+          const levelColor = getLevelColor(point.level);
+          const deltaStr = formatSignedInteger(point.gradingScore);
+          const lines = [
+            `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
+          ];
+          if (hasRankProgress && levelLabel) {
+            const inRankStr =
+              point.levelPt !== null && point.levelMaxPt !== null
+                ? ` <strong>${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt</strong>`
+                : '';
+            lines.push(
+              `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr} <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+            );
+          } else {
+            lines.push(
+              `<div>累積段位pt: <strong style="color:${levelColor};">${formatSignedInteger(point.cumulativeGradingScore)} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+            );
+          }
+          return lines.join('');
+        },
+      },
+      grid: { left: hasRankProgress ? 88 : 52, right: 20, top: 28, bottom: 28 },
+      xAxis: {
+        type: 'category',
+        data: xLabels,
+        axisLine: { lineStyle: { color: '#334155' } },
+        axisLabel: { color: '#94a3b8', fontSize: 11 },
+      },
+      yAxis: hasRankProgress
+        ? {
+            type: 'value',
+            min: rankYMin,
+            max: rankYMax,
+            axisLabel: { show: false },
+            axisTick: { show: false },
+            splitLine: { lineStyle: { color: '#1e293b' } },
+          }
+        : {
+            type: 'value',
+            axisLabel: { color: '#94a3b8', fontSize: 11 },
+            splitLine: { lineStyle: { color: '#1e293b' } },
+          },
+      ...(rankColorPieces.length > 0
+        ? {
+            visualMap: {
+              type: 'piecewise',
+              show: false,
+              dimension: 0,
+              seriesIndex: 0,
+              pieces: rankColorPieces,
+              outOfRange: { color: DEFAULT_PT_LINE_COLOR },
+            },
+          }
+        : {}),
+      series: [
+        {
+          name: hasRankProgress ? '段位推移' : '累積段位pt',
+          type: 'line',
+          data: series.map((p) => (hasRankProgress ? p.rankProgressPt : p.cumulativeGradingScore)),
+          smooth: false,
+          showSymbol: series.length <= 60,
+          lineStyle:
+            rankColorPieces.length > 0
+              ? { width: 2 }
+              : { width: 2, color: DEFAULT_PT_LINE_COLOR },
+          areaStyle:
+            rankColorPieces.length > 0
+              ? { opacity: 0.1 }
+              : { color: 'rgba(56, 189, 248, 0.1)' },
+          markArea: {
+            silent: true,
+            data: markAreaData,
+          },
+          markLine: {
+            symbol: ['none', 'none'],
+            data: [...rankBoundaryLines, ...milestoneLines],
+          },
+        },
+      ],
+    };
+  }, [
+    rankSeries,
+    milestones,
+    rankColorPieces,
+    canBrushSelect,
+    compareMode,
+    fromA,
+    toA,
+    fromB,
+    toB,
+    countA,
+    allBeforeA,
+    countB,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -588,6 +959,126 @@ export function CompareView({
             )}
           </div>
         </div>
+      </section>
+
+      {/* 段位推移グラフから期間 A / 期間 B を指定 */}
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-200">
+              段位推移から比較期間を選択
+            </h3>
+            <div className="flex items-center gap-2 text-[11px]">
+              <span className="inline-flex items-center gap-1 text-sky-300">
+                <span className="h-2.5 w-2.5 rounded-sm border border-sky-400/60 bg-sky-500/25" />
+                期間 A (Before)
+              </span>
+              <span className="inline-flex items-center gap-1 text-emerald-300">
+                <span className="h-2.5 w-2.5 rounded-sm border border-emerald-400/60 bg-emerald-500/25" />
+                期間 B (After)
+              </span>
+            </div>
+          </div>
+
+          {presentRankTiers.length > 0 && (
+            <div className="hidden items-center gap-2 text-[11px] sm:flex">
+              {presentRankTiers.map((tier) => (
+                <span key={tier.label} className="inline-flex items-center gap-1 text-slate-300">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: tier.color }}
+                  />
+                  {tier.label}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {brushPreview ? (
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-200 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+                <CalendarRange className="h-3.5 w-3.5" />
+                {brushPreview.fromDate === brushPreview.toDate
+                  ? brushPreview.fromDate
+                  : `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`}
+              </span>
+              <span className="text-slate-300">{formatInteger(brushPreview.matchCount)} 戦</span>
+              <span className="text-slate-400">
+                平均順位{' '}
+                <strong className="text-slate-100">{formatDecimal(brushPreview.avgRank, 2)}</strong>
+              </span>
+              <span className="text-slate-400">
+                段位pt{' '}
+                <strong
+                  className={
+                    brushPreview.totalGradingScore > 0
+                      ? 'text-emerald-300'
+                      : brushPreview.totalGradingScore < 0
+                        ? 'text-rose-300'
+                        : 'text-slate-200'
+                  }
+                >
+                  {formatSignedInteger(brushPreview.totalGradingScore)} pt
+                </strong>
+              </span>
+              {brushPreview.startLevelLabel && brushPreview.endLevelLabel && (
+                <span className="text-slate-400">
+                  {brushPreview.startLevelLabel === brushPreview.endLevelLabel
+                    ? brushPreview.startLevelLabel
+                    : `${brushPreview.startLevelLabel} → ${brushPreview.endLevelLabel}`}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleApplyBrushToPeriod('A')}
+                className="rounded-md bg-sky-500 px-2.5 py-1 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+              >
+                期間 A に設定
+              </button>
+              <button
+                type="button"
+                onClick={() => handleApplyBrushToPeriod('B')}
+                className="rounded-md bg-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                期間 B に設定
+              </button>
+              <button
+                type="button"
+                onClick={handleClearBrush}
+                aria-label="選択範囲をクリア"
+                className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+              >
+                <X className="h-3.5 w-3.5" />
+                クリア
+              </button>
+            </div>
+          </div>
+        ) : (
+          canBrushSelect && (
+            <div className="mb-2 flex items-center gap-1.5 text-[11px] text-slate-400">
+              <CalendarRange className="h-3.5 w-3.5 text-slate-500" />
+              グラフ上をドラッグして範囲を選択し、期間 A（Before）または期間 B（After）に設定できます
+            </div>
+          )
+        )}
+
+        {rankSeries.length === 0 ? (
+          <div className="flex h-52 items-center justify-center text-sm text-slate-500">
+            対局データがありません
+          </div>
+        ) : (
+          <EChart
+            option={rankChartOption}
+            height={250}
+            brushEnabled={canBrushSelect}
+            brushResetKey={brushResetKey}
+            onBrushRangeChange={handleBrushRangeChange}
+          />
+        )}
       </section>
 
       {error && (
