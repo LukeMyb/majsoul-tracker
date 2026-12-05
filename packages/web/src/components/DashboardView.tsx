@@ -27,6 +27,7 @@ import type { MetricFormat } from '../lib/statsCatalog.js';
 import { createEnumParser, parseBoolean, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 import type { BrushIndexRange } from './EChart.js';
+import type { RangeMode } from './GlobalFilters.js';
 
 interface DashboardViewProps {
   readonly gameType: GameType;
@@ -37,8 +38,11 @@ interface DashboardViewProps {
   readonly pageOffset: number;
   readonly pageLimit: number;
   readonly onChangePageOffset: (nextOffset: number) => void;
+  readonly rangeMode?: RangeMode;
+  readonly skipMatches?: number;
   readonly isRangeFiltered?: boolean;
   readonly onApplyDateRange?: (from: string, to: string) => void;
+  readonly onApplyMatchCountRange?: (recent: number, skip: number) => void;
 }
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
@@ -225,8 +229,11 @@ export function DashboardView({
   pageOffset,
   pageLimit,
   onChangePageOffset,
+  rangeMode = 'date',
+  skipMatches = 0,
   isRangeFiltered = false,
   onApplyDateRange,
+  onApplyMatchCountRange,
 }: DashboardViewProps) {
   const [maWindow, setMaWindow] = usePersistedState<MaWindow>(
     'dashboard.maWindow',
@@ -255,7 +262,10 @@ export function DashboardView({
   } | null>(null);
   const [brushResetKey, setBrushResetKey] = useState(0);
 
-  const canBrushSelect = onApplyDateRange !== undefined && (matches?.series.length ?? 0) >= 2;
+  const isCountMode = rangeMode === 'count';
+  const canBrushSelect =
+    (isCountMode ? onApplyMatchCountRange !== undefined : onApplyDateRange !== undefined) &&
+    (matches?.series.length ?? 0) >= 2;
 
   const brushRange =
     brushSelection !== null &&
@@ -288,39 +298,55 @@ export function DashboardView({
     if (!brushRange) return null;
     const series = matches?.series ?? [];
     if (series.length < 2) return null;
-    const startIdx = Math.max(0, Math.min(series.length - 1, brushRange.startIndex));
-    const endIdx = Math.max(0, Math.min(series.length - 1, brushRange.endIndex));
+    const rawStart = Math.max(0, Math.min(series.length - 1, brushRange.startIndex));
+    const rawEnd = Math.max(0, Math.min(series.length - 1, brushRange.endIndex));
+    const startIdx = Math.min(rawStart, rawEnd);
+    const endIdx = Math.max(rawStart, rawEnd);
     const startPoint = series[startIdx];
     const endPoint = series[endIdx];
     if (!startPoint || !endPoint) return null;
 
     const fromDate = startPoint.dateJst <= endPoint.dateJst ? startPoint.dateJst : endPoint.dateJst;
     const toDate = startPoint.dateJst <= endPoint.dateJst ? endPoint.dateJst : startPoint.dateJst;
-    const matched = series.filter((p) => p.dateJst >= fromDate && p.dateJst <= toDate);
+    const matched = isCountMode
+      ? series.slice(startIdx, endIdx + 1)
+      : series.filter((p) => p.dateJst >= fromDate && p.dateJst <= toDate);
     if (matched.length === 0) return null;
 
     const totalGradingScore = matched.reduce((acc, p) => acc + p.gradingScore, 0);
     const avgRank = matched.reduce((acc, p) => acc + p.rank, 0) / matched.length;
     const startLevelLabel = formatLevelLabel(matched[0]?.level);
     const endLevelLabel = formatLevelLabel(matched[matched.length - 1]?.level);
+    const nextRecent = matched.length;
+    const nextSkip = skipMatches + (series.length - 1 - endIdx);
 
     return {
       fromDate,
       toDate,
+      startMatchIndex: startPoint.index,
+      endMatchIndex: endPoint.index,
       matchCount: matched.length,
       totalGradingScore,
       avgRank,
       startLevelLabel,
       endLevelLabel,
+      nextRecent,
+      nextSkip,
     };
-  }, [brushRange, matches]);
+  }, [brushRange, matches, isCountMode, skipMatches]);
 
   const handleApplyBrushRange = useCallback(() => {
-    if (!brushPreview || !onApplyDateRange) return;
-    onApplyDateRange(brushPreview.fromDate, brushPreview.toDate);
+    if (!brushPreview) return;
+    if (isCountMode && onApplyMatchCountRange) {
+      onApplyMatchCountRange(brushPreview.nextRecent, brushPreview.nextSkip);
+    } else if (onApplyDateRange) {
+      onApplyDateRange(brushPreview.fromDate, brushPreview.toDate);
+    } else {
+      return;
+    }
     setBrushSelection(null);
     setBrushResetKey((k) => k + 1);
-  }, [brushPreview, onApplyDateRange]);
+  }, [brushPreview, isCountMode, onApplyMatchCountRange, onApplyDateRange]);
 
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
@@ -1345,14 +1371,27 @@ export function DashboardView({
             </p>
           )}
 
-        {brushPreview && onApplyDateRange ? (
+        {brushPreview && (isCountMode ? onApplyMatchCountRange : onApplyDateRange) ? (
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-200 tabular-nums">
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
                 <CalendarRange className="h-3.5 w-3.5" />
-                {brushPreview.fromDate === brushPreview.toDate
-                  ? brushPreview.fromDate
-                  : `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`}
+                {isCountMode ? (
+                  <>
+                    #{brushPreview.startMatchIndex} 〜 #{brushPreview.endMatchIndex}
+                    <span className="font-normal text-emerald-200/80">
+                      (
+                      {brushPreview.fromDate === brushPreview.toDate
+                        ? brushPreview.fromDate
+                        : `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`}
+                      )
+                    </span>
+                  </>
+                ) : brushPreview.fromDate === brushPreview.toDate ? (
+                  brushPreview.fromDate
+                ) : (
+                  `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`
+                )}
               </span>
               <span className="text-slate-300">{formatInteger(brushPreview.matchCount)} 戦</span>
               <span className="text-slate-400">

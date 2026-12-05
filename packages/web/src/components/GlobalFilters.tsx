@@ -13,7 +13,9 @@ interface GlobalFiltersProps {
   readonly to: string;
   readonly onChangeRange: (from: string, to: string) => void;
   readonly recentMatches: number;
+  readonly skipMatches?: number;
   readonly onChangeRecentMatches: (count: number) => void;
+  readonly onResetSkipMatches?: () => void;
   readonly selectedModes: readonly ModeId[];
   readonly onChangeModes: (modes: readonly ModeId[]) => void;
   readonly milestones: readonly Milestone[];
@@ -30,13 +32,16 @@ export function GlobalFilters({
   to,
   onChangeRange,
   recentMatches,
+  skipMatches = 0,
   onChangeRecentMatches,
+  onResetSkipMatches,
   selectedModes,
   onChangeModes,
   milestones,
   showDateRange = true,
 }: GlobalFiltersProps) {
-  const [countInput, setCountInput] = useState(String(recentMatches));
+  const [editingCount, setEditingCount] = useState<string | null>(null);
+  const countInput = editingCount ?? String(recentMatches);
   const modeDefs = getModesForGameType(gameType);
   const allModeIds = modeDefs.map((m) => m.id);
   const eastModeIds = modeDefs.filter((m) => m.length === 'east').map((m) => m.id);
@@ -46,12 +51,12 @@ export function GlobalFilters({
   const thisMonthStart = `${today.slice(0, 7)}-01`;
 
   const applyRecentPreset = (count: number) => {
-    setCountInput(String(count));
+    setEditingCount(null);
     onChangeRecentMatches(count);
   };
 
   const handleCountInputChange = (raw: string) => {
-    setCountInput(raw);
+    setEditingCount(raw);
     const parsed = Number(raw);
     if (Number.isInteger(parsed) && parsed >= 1) {
       onChangeRecentMatches(parsed);
@@ -59,10 +64,7 @@ export function GlobalFilters({
   };
 
   const handleCountInputBlur = () => {
-    const parsed = Number(countInput);
-    if (!Number.isInteger(parsed) || parsed < 1) {
-      setCountInput(String(recentMatches));
-    }
+    setEditingCount(null);
   };
 
   const toggleMode = (id: ModeId) => {
@@ -185,7 +187,7 @@ export function GlobalFilters({
               <>
                 <div className="flex flex-wrap items-center gap-1">
                   {RECENT_PRESETS.map((cnt) => {
-                    const active = recentMatches === cnt;
+                    const active = skipMatches === 0 && recentMatches === cnt;
                     return (
                       <button
                         key={cnt}
@@ -204,7 +206,7 @@ export function GlobalFilters({
                 </div>
 
                 <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-                  <span>直近</span>
+                  <span>{skipMatches > 0 ? '区間' : '直近'}</span>
                   <input
                     type="number"
                     min={1}
@@ -216,6 +218,21 @@ export function GlobalFilters({
                   />
                   <span>戦</span>
                 </label>
+
+                {skipMatches > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200 tabular-nums">
+                    最新から {skipMatches} 戦前まで
+                    {onResetSkipMatches && (
+                      <button
+                        type="button"
+                        onClick={onResetSkipMatches}
+                        className="font-medium text-amber-300 underline-offset-2 hover:underline"
+                      >
+                        最新に戻す
+                      </button>
+                    )}
+                  </span>
+                )}
               </>
             )}
           </div>

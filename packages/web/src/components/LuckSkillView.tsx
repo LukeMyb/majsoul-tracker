@@ -32,6 +32,7 @@ interface LuckSkillViewProps {
   readonly from: string;
   readonly to: string;
   readonly recent: number | null;
+  readonly skip?: number | null;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
 }
@@ -218,6 +219,7 @@ export function LuckSkillView({
   from,
   to,
   recent,
+  skip = null,
   selectedModes,
   milestones,
 }: LuckSkillViewProps) {
@@ -243,6 +245,7 @@ export function LuckSkillView({
       from,
       to,
       recent,
+      skip,
       modeIds: selectedModes,
       granularity,
       baseline: baselineMode,
@@ -262,7 +265,7 @@ export function LuckSkillView({
     return () => {
       cancelled = true;
     };
-  }, [playerId, gameType, from, to, recent, selectedModes, granularity, baselineMode]);
+  }, [playerId, gameType, from, to, recent, skip, selectedModes, granularity, baselineMode]);
 
   const meta = GAME_TYPE_META[gameType];
 

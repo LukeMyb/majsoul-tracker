@@ -56,6 +56,7 @@ interface TabRangeFilter {
   readonly from: string;
   readonly to: string;
   readonly recentMatches: number;
+  readonly skipMatches: number;
 }
 
 type RangeFiltersByTab = Readonly<Record<RangeFilterTab, TabRangeFilter>>;
@@ -72,7 +73,15 @@ function readLegacyGlobalRangeFilter(): TabRangeFilter {
     from: readStorage('global.from', parseDateString) ?? '',
     to: readStorage('global.to', parseDateString) ?? '',
     recentMatches: readStorage('global.recentMatches', parsePositiveInt) ?? 100,
+    skipMatches: 0,
   };
+}
+
+function parseNonNegativeInt(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) {
+    return undefined;
+  }
+  return raw;
 }
 
 function parseTabRangeFilter(raw: unknown): TabRangeFilter | undefined {
@@ -84,15 +93,17 @@ function parseTabRangeFilter(raw: unknown): TabRangeFilter | undefined {
   const from = parseDateString(obj.from);
   const to = parseDateString(obj.to);
   const recentMatches = parsePositiveInt(obj.recentMatches);
+  const skipMatches = obj.skipMatches === undefined ? 0 : parseNonNegativeInt(obj.skipMatches);
   if (
     rangeMode === undefined ||
     from === undefined ||
     to === undefined ||
-    recentMatches === undefined
+    recentMatches === undefined ||
+    skipMatches === undefined
   ) {
     return undefined;
   }
-  return { rangeMode, from, to, recentMatches };
+  return { rangeMode, from, to, recentMatches, skipMatches };
 }
 
 function parseRangeFiltersByTab(raw: unknown): Partial<RangeFiltersByTab> | undefined {
@@ -197,6 +208,7 @@ export default function App() {
       from: '',
       to: '',
       recentMatches: 100,
+      skipMatches: 0,
     };
     return {
       dashboard: storedRangeFiltersByTab.dashboard ?? fallback,
@@ -404,8 +416,11 @@ export default function App() {
   }, []);
 
   const dashboardRecent = dashboardRange.rangeMode === 'count' ? dashboardRange.recentMatches : null;
+  const dashboardSkip = dashboardRange.rangeMode === 'count' ? dashboardRange.skipMatches : 0;
   const trendsRecent = trendsRange.rangeMode === 'count' ? trendsRange.recentMatches : null;
+  const trendsSkip = trendsRange.rangeMode === 'count' ? trendsRange.skipMatches : 0;
   const luckSkillRecent = luckSkillRange.rangeMode === 'count' ? luckSkillRange.recentMatches : null;
+  const luckSkillSkip = luckSkillRange.rangeMode === 'count' ? luckSkillRange.skipMatches : 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -416,6 +431,7 @@ export default function App() {
         from: dashboardRange.from,
         to: dashboardRange.to,
         recent: dashboardRecent,
+        skip: dashboardSkip,
         modeIds: selectedModes,
       }),
       fetchMatches({
@@ -424,6 +440,7 @@ export default function App() {
         from: dashboardRange.from,
         to: dashboardRange.to,
         recent: dashboardRecent,
+        skip: dashboardSkip,
         modeIds: selectedModes,
         limit: PAGE_LIMIT,
         offset: pageOffset,
@@ -453,6 +470,7 @@ export default function App() {
     dashboardRange.from,
     dashboardRange.to,
     dashboardRecent,
+    dashboardSkip,
     selectedModes,
     pageOffset,
     refreshTick,
@@ -486,12 +504,12 @@ export default function App() {
     setPageOffset(0);
     setSyncBanner(null);
     setError(null);
-    // プレイヤーごとにデータ期間が異なるため日付範囲だけリセットする
+    // プレイヤーごとにデータ期間が異なるため日付範囲とオフセットをリセットする
     setStoredRangeFiltersByTab((prev) => {
       const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
       for (const tab of RANGE_FILTER_TABS) {
         const base = prev[tab] ?? rangeFiltersByTab[tab];
-        next[tab] = { ...base, from: '', to: '' };
+        next[tab] = { ...base, from: '', to: '', skipMatches: 0 };
       }
       return next;
     });
@@ -519,15 +537,19 @@ export default function App() {
   };
 
   const handleChangeRangeMode = (nextMode: RangeMode) => {
-    updateCurrentTabRange((prev) => ({ ...prev, rangeMode: nextMode }));
+    updateCurrentTabRange((prev) => ({ ...prev, rangeMode: nextMode, skipMatches: 0 }));
   };
 
   const handleChangeRange = (nextFrom: string, nextTo: string) => {
-    updateCurrentTabRange((prev) => ({ ...prev, from: nextFrom, to: nextTo }));
+    updateCurrentTabRange((prev) => ({ ...prev, from: nextFrom, to: nextTo, skipMatches: 0 }));
   };
 
   const handleChangeRecentMatches = (count: number) => {
-    updateCurrentTabRange((prev) => ({ ...prev, recentMatches: count }));
+    updateCurrentTabRange((prev) => ({ ...prev, recentMatches: count, skipMatches: 0 }));
+  };
+
+  const handleResetSkipMatches = () => {
+    updateCurrentTabRange((prev) => ({ ...prev, skipMatches: 0 }));
   };
 
   const handleApplyDateRangeToAllTabs = useCallback(
@@ -541,6 +563,27 @@ export default function App() {
             rangeMode: 'date',
             from: nextFrom,
             to: nextTo,
+            skipMatches: 0,
+          };
+        }
+        return next;
+      });
+      setPageOffset(0);
+    },
+    [rangeFiltersByTab, setStoredRangeFiltersByTab],
+  );
+
+  const handleApplyMatchCountRangeToAllTabs = useCallback(
+    (nextRecent: number, nextSkip: number) => {
+      setStoredRangeFiltersByTab((prev) => {
+        const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
+        for (const tab of RANGE_FILTER_TABS) {
+          const base = prev[tab] ?? rangeFiltersByTab[tab];
+          next[tab] = {
+            ...base,
+            rangeMode: 'count',
+            recentMatches: nextRecent,
+            skipMatches: nextSkip,
           };
         }
         return next;
@@ -705,7 +748,9 @@ export default function App() {
           to={currentRange.to}
           onChangeRange={handleChangeRange}
           recentMatches={currentRange.recentMatches}
+          skipMatches={currentRange.skipMatches}
           onChangeRecentMatches={handleChangeRecentMatches}
+          onResetSkipMatches={handleResetSkipMatches}
           selectedModes={selectedModes}
           onChangeModes={handleChangeModes}
           milestones={milestones}
@@ -722,8 +767,11 @@ export default function App() {
             pageOffset={pageOffset}
             pageLimit={PAGE_LIMIT}
             onChangePageOffset={setPageOffset}
+            rangeMode={dashboardRange.rangeMode}
+            skipMatches={dashboardSkip}
             isRangeFiltered={isDashboardRangeFiltered}
             onApplyDateRange={handleApplyDateRangeToAllTabs}
+            onApplyMatchCountRange={handleApplyMatchCountRangeToAllTabs}
           />
         )}
 
@@ -745,6 +793,7 @@ export default function App() {
             from={trendsRange.from}
             to={trendsRange.to}
             recent={trendsRecent}
+            skip={trendsSkip}
             selectedModes={selectedModes}
             milestones={milestones}
           />
@@ -757,6 +806,7 @@ export default function App() {
             from={luckSkillRange.from}
             to={luckSkillRange.to}
             recent={luckSkillRecent}
+            skip={luckSkillSkip}
             selectedModes={selectedModes}
             milestones={milestones}
           />

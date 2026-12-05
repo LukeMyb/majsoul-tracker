@@ -90,6 +90,7 @@ export function fetchOverview(params: {
   from?: string;
   to?: string;
   recent?: number | null;
+  skip?: number | null;
   modeIds?: readonly ModeId[];
 }): Promise<OverviewResponse> {
   const qs = buildSearchParams({
@@ -98,6 +99,7 @@ export function fetchOverview(params: {
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
     recent: params.recent ?? undefined,
+    skip: params.recent && params.skip && params.skip > 0 ? params.skip : undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
   });
   return requestJson<OverviewResponse>(`/api/overview${qs}`);
@@ -142,6 +144,7 @@ export function fetchTrends(params: {
   from?: string;
   to?: string;
   recent?: number | null;
+  skip?: number | null;
   modeIds?: readonly ModeId[];
   granularity: TrendGranularity;
 }): Promise<TrendsResponse> {
@@ -151,6 +154,7 @@ export function fetchTrends(params: {
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
     recent: params.recent ?? undefined,
+    skip: params.recent && params.skip && params.skip > 0 ? params.skip : undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
     granularity: params.granularity,
   });
@@ -163,6 +167,7 @@ export function fetchLuckSkill(params: {
   from?: string;
   to?: string;
   recent?: number | null;
+  skip?: number | null;
   modeIds?: readonly ModeId[];
   granularity: TrendGranularity;
   baseline: AnalysisBaselineMode;
@@ -173,6 +178,7 @@ export function fetchLuckSkill(params: {
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
     recent: params.recent ?? undefined,
+    skip: params.recent && params.skip && params.skip > 0 ? params.skip : undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
     granularity: params.granularity,
     baseline: params.baseline,
@@ -186,6 +192,7 @@ export function fetchMatches(params: {
   from?: string;
   to?: string;
   recent?: number | null;
+  skip?: number | null;
   modeIds?: readonly ModeId[];
   limit?: number;
   offset?: number;
@@ -196,6 +203,7 @@ export function fetchMatches(params: {
     from: params.recent ? undefined : params.from,
     to: params.recent ? undefined : params.to,
     recent: params.recent ?? undefined,
+    skip: params.recent && params.skip && params.skip > 0 ? params.skip : undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
     limit: params.limit,
     offset: params.offset,

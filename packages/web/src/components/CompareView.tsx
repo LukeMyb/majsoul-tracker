@@ -95,6 +95,18 @@ type CompareMode = 'date' | 'count';
 
 const parseCompareMode = createEnumParser(['date', 'count'] as const);
 
+function parseNonNegativeInt(raw: unknown): number | undefined {
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0) {
+    return undefined;
+  }
+  return raw;
+}
+
+function parseNullableNonNegativeInt(raw: unknown): number | null | undefined {
+  if (raw === null) return null;
+  return parseNonNegativeInt(raw);
+}
+
 export function CompareView({
   playerId,
   gameType,
@@ -127,14 +139,23 @@ export function CompareView({
   const [toB, setToB] = usePersistedState<string>('compare.toB', () => today, parseDateString);
 
   const [countA, setCountA] = usePersistedState<number>('compare.countA', 100, parsePositiveInt);
-  const [countAInput, setCountAInput] = useState<string>(() => String(countA));
+  const [editingCountA, setEditingCountA] = useState<string | null>(null);
+  const countAInput = editingCountA ?? String(countA);
   const [allBeforeA, setAllBeforeA] = usePersistedState<boolean>(
     'compare.allBeforeA',
     false,
     parseBoolean,
   );
+  const [customSkipA, setCustomSkipA] = usePersistedState<number | null>(
+    'compare.customSkipA',
+    null,
+    parseNullableNonNegativeInt,
+  );
   const [countB, setCountB] = usePersistedState<number>('compare.countB', 100, parsePositiveInt);
-  const [countBInput, setCountBInput] = useState<string>(() => String(countB));
+  const [editingCountB, setEditingCountB] = useState<string | null>(null);
+  const countBInput = editingCountB ?? String(countB);
+  const [skipB, setSkipB] = usePersistedState<number>('compare.skipB', 0, parseNonNegativeInt);
+  const effectiveSkipA = customSkipA ?? skipB + countB;
 
   const [data, setData] = useState<CompareResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -191,50 +212,88 @@ export function CompareView({
     setBrushResetKey((k) => k + 1);
   }, []);
 
+  const isCountMode = compareMode === 'count';
+
   const brushPreview = useMemo(() => {
     if (!brushRange || rankSeries.length < 2) return null;
-    const startIdx = Math.max(0, Math.min(rankSeries.length - 1, brushRange.startIndex));
-    const endIdx = Math.max(0, Math.min(rankSeries.length - 1, brushRange.endIndex));
+    const rawStart = Math.max(0, Math.min(rankSeries.length - 1, brushRange.startIndex));
+    const rawEnd = Math.max(0, Math.min(rankSeries.length - 1, brushRange.endIndex));
+    const startIdx = Math.min(rawStart, rawEnd);
+    const endIdx = Math.max(rawStart, rawEnd);
     const startPoint = rankSeries[startIdx];
     const endPoint = rankSeries[endIdx];
     if (!startPoint || !endPoint) return null;
 
     const fromDate = startPoint.dateJst <= endPoint.dateJst ? startPoint.dateJst : endPoint.dateJst;
     const toDate = startPoint.dateJst <= endPoint.dateJst ? endPoint.dateJst : startPoint.dateJst;
-    const matched = rankSeries.filter((p) => p.dateJst >= fromDate && p.dateJst <= toDate);
+    const matched = isCountMode
+      ? rankSeries.slice(startIdx, endIdx + 1)
+      : rankSeries.filter((p) => p.dateJst >= fromDate && p.dateJst <= toDate);
     if (matched.length === 0) return null;
 
     const totalGradingScore = matched.reduce((acc, p) => acc + p.gradingScore, 0);
     const avgRank = matched.reduce((acc, p) => acc + p.rank, 0) / matched.length;
     const startLevelLabel = formatLevelLabel(matched[0]?.level);
     const endLevelLabel = formatLevelLabel(matched[matched.length - 1]?.level);
+    const nextCount = matched.length;
+    const nextSkip = rankSeries.length - 1 - endIdx;
 
     return {
       fromDate,
       toDate,
+      startMatchIndex: startPoint.index,
+      endMatchIndex: endPoint.index,
       matchCount: matched.length,
       totalGradingScore,
       avgRank,
       startLevelLabel,
       endLevelLabel,
+      nextCount,
+      nextSkip,
     };
-  }, [brushRange, rankSeries]);
+  }, [brushRange, rankSeries, isCountMode]);
 
   const handleApplyBrushToPeriod = useCallback(
     (target: 'A' | 'B') => {
       if (!brushPreview) return;
-      setCompareMode('date');
-      if (target === 'A') {
-        setFromA(brushPreview.fromDate);
-        setToA(brushPreview.toDate);
+      if (isCountMode) {
+        if (target === 'A') {
+          setAllBeforeA(false);
+          setCountA(brushPreview.nextCount);
+          setEditingCountA(null);
+          setCustomSkipA(brushPreview.nextSkip);
+        } else {
+          setCountB(brushPreview.nextCount);
+          setEditingCountB(null);
+          setSkipB(brushPreview.nextSkip);
+        }
       } else {
-        setFromB(brushPreview.fromDate);
-        setToB(brushPreview.toDate);
+        setCompareMode('date');
+        if (target === 'A') {
+          setFromA(brushPreview.fromDate);
+          setToA(brushPreview.toDate);
+        } else {
+          setFromB(brushPreview.fromDate);
+          setToB(brushPreview.toDate);
+        }
       }
       setBrushSelection(null);
       setBrushResetKey((k) => k + 1);
     },
-    [brushPreview, setCompareMode, setFromA, setToA, setFromB, setToB],
+    [
+      brushPreview,
+      isCountMode,
+      setAllBeforeA,
+      setCountA,
+      setCustomSkipA,
+      setCountB,
+      setSkipB,
+      setCompareMode,
+      setFromA,
+      setToA,
+      setFromB,
+      setToB,
+    ],
   );
 
   const { pieces: rankColorPieces, presentTiers: presentRankTiers } = useMemo(
@@ -304,12 +363,12 @@ export function CompareView({
         rangeB = findDateIndexRange(fromB, toB);
       } else {
         const total = series.length;
-        const bStart = Math.max(0, total - countB);
-        const bEnd = total - 1;
-        if (countB > 0 && bStart <= bEnd) {
+        const bEnd = total - 1 - skipB;
+        const bStart = Math.max(0, bEnd - countB + 1);
+        if (countB > 0 && bEnd >= 0 && bStart <= bEnd) {
           rangeB = [bStart, bEnd];
         }
-        const aEnd = bStart - 1;
+        const aEnd = total - 1 - effectiveSkipA;
         if (aEnd >= 0) {
           const aStart = allBeforeA ? 0 : Math.max(0, aEnd - countA + 1);
           if (aStart <= aEnd) {
@@ -498,7 +557,9 @@ export function CompareView({
     toB,
     countA,
     allBeforeA,
+    effectiveSkipA,
     countB,
+    skipB,
   ]);
 
   useEffect(() => {
@@ -518,9 +579,9 @@ export function CompareView({
             playerId,
             gameType,
             recentA: allBeforeA ? null : countA,
-            skipA: countB,
+            skipA: effectiveSkipA,
             recentB: countB,
-            skipB: 0,
+            skipB,
             modeIds: selectedModes,
           };
 
@@ -550,7 +611,9 @@ export function CompareView({
     toB,
     countA,
     allBeforeA,
+    effectiveSkipA,
     countB,
+    skipB,
     selectedModes,
   ]);
 
@@ -621,13 +684,15 @@ export function CompareView({
   const applyCountPreset = (nextCountB: number, nextCountA: number | null) => {
     setCompareMode('count');
     setCountB(nextCountB);
-    setCountBInput(String(nextCountB));
+    setEditingCountB(null);
+    setSkipB(0);
+    setCustomSkipA(null);
     if (nextCountA === null) {
       setAllBeforeA(true);
     } else {
       setAllBeforeA(false);
       setCountA(nextCountA);
-      setCountAInput(String(nextCountA));
+      setEditingCountA(null);
     }
   };
 
@@ -803,6 +868,8 @@ export function CompareView({
                 ] as const
               ).map((preset) => {
                 const active =
+                  skipB === 0 &&
+                  customSkipA === null &&
                   countB === preset.b &&
                   (preset.a === null ? allBeforeA : !allBeforeA && countA === preset.a);
                 return (
@@ -852,7 +919,7 @@ export function CompareView({
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
-                    <span>その前の</span>
+                    <span>{customSkipA !== null ? '区間' : 'その前の'}</span>
                     <input
                       type="number"
                       min={1}
@@ -860,18 +927,13 @@ export function CompareView({
                       disabled={allBeforeA}
                       value={countAInput}
                       onChange={(e) => {
-                        setCountAInput(e.target.value);
+                        setEditingCountA(e.target.value);
                         const parsed = Number(e.target.value);
                         if (Number.isInteger(parsed) && parsed >= 1) {
                           setCountA(parsed);
                         }
                       }}
-                      onBlur={() => {
-                        const parsed = Number(countAInput);
-                        if (!Number.isInteger(parsed) || parsed < 1) {
-                          setCountAInput(String(countA));
-                        }
-                      }}
+                      onBlur={() => setEditingCountA(null)}
                       className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-sky-500 focus:outline-none disabled:opacity-40"
                     />
                     <span>戦</span>
@@ -887,6 +949,15 @@ export function CompareView({
                   >
                     それ以前すべて
                   </button>
+                  {customSkipA !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomSkipA(null)}
+                      className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] text-sky-200 transition hover:bg-sky-500/20"
+                    >
+                      最新から {customSkipA} 戦前まで（解除）
+                    </button>
+                  )}
                 </div>
                 <div className="text-[11px] text-slate-500 tabular-nums">
                   {data?.periodA.from && data?.periodA.to
@@ -926,30 +997,36 @@ export function CompareView({
               </div>
             ) : (
               <div className="space-y-1.5">
-                <label className="inline-flex items-center gap-1.5 text-xs text-slate-200">
-                  <span>直近</span>
-                  <input
-                    type="number"
-                    min={1}
-                    step={10}
-                    value={countBInput}
-                    onChange={(e) => {
-                      setCountBInput(e.target.value);
-                      const parsed = Number(e.target.value);
-                      if (Number.isInteger(parsed) && parsed >= 1) {
-                        setCountB(parsed);
-                      }
-                    }}
-                    onBlur={() => {
-                      const parsed = Number(countBInput);
-                      if (!Number.isInteger(parsed) || parsed < 1) {
-                        setCountBInput(String(countB));
-                      }
-                    }}
-                    className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none"
-                  />
-                  <span>戦</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-200">
+                    <span>{skipB > 0 ? '区間' : '直近'}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={10}
+                      value={countBInput}
+                      onChange={(e) => {
+                        setEditingCountB(e.target.value);
+                        const parsed = Number(e.target.value);
+                        if (Number.isInteger(parsed) && parsed >= 1) {
+                          setCountB(parsed);
+                        }
+                      }}
+                      onBlur={() => setEditingCountB(null)}
+                      className="w-20 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-right text-xs text-slate-100 tabular-nums focus:border-emerald-500 focus:outline-none"
+                    />
+                    <span>戦</span>
+                  </label>
+                  {skipB > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSkipB(0)}
+                      className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-200 transition hover:bg-emerald-500/20"
+                    >
+                      最新から {skipB} 戦前まで（最新に戻す）
+                    </button>
+                  )}
+                </div>
                 <div className="text-[11px] text-slate-500 tabular-nums">
                   {data?.periodB.from && data?.periodB.to
                     ? `対象日: ${data.periodB.from} 〜 ${data.periodB.to}`
@@ -1000,9 +1077,22 @@ export function CompareView({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-200 tabular-nums">
               <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
                 <CalendarRange className="h-3.5 w-3.5" />
-                {brushPreview.fromDate === brushPreview.toDate
-                  ? brushPreview.fromDate
-                  : `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`}
+                {isCountMode ? (
+                  <>
+                    #{brushPreview.startMatchIndex} 〜 #{brushPreview.endMatchIndex}
+                    <span className="font-normal text-amber-200/80">
+                      (
+                      {brushPreview.fromDate === brushPreview.toDate
+                        ? brushPreview.fromDate
+                        : `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`}
+                      )
+                    </span>
+                  </>
+                ) : brushPreview.fromDate === brushPreview.toDate ? (
+                  brushPreview.fromDate
+                ) : (
+                  `${brushPreview.fromDate} 〜 ${brushPreview.toDate}`
+                )}
               </span>
               <span className="text-slate-300">{formatInteger(brushPreview.matchCount)} 戦</span>
               <span className="text-slate-400">

@@ -20,6 +20,7 @@ interface TrendsViewProps {
   readonly from: string;
   readonly to: string;
   readonly recent: number | null;
+  readonly skip?: number | null;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
 }
@@ -48,6 +49,7 @@ export function TrendsView({
   from,
   to,
   recent,
+  skip = null,
   selectedModes,
   milestones,
 }: TrendsViewProps) {
@@ -68,6 +70,7 @@ export function TrendsView({
       from,
       to,
       recent,
+      skip,
       modeIds: selectedModes,
       granularity,
     })
@@ -86,7 +89,7 @@ export function TrendsView({
     return () => {
       cancelled = true;
     };
-  }, [playerId, gameType, from, to, recent, selectedModes, granularity]);
+  }, [playerId, gameType, from, to, recent, skip, selectedModes, granularity]);
 
   const meta = GAME_TYPE_META[gameType];
 
