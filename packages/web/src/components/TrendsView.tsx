@@ -494,7 +494,7 @@ export function TrendsView({
             稼働・コンディション分析（{meta.label}）
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            対局ペース・着順内訳・時間帯・曜日・1日の連戦数ごとのパフォーマンスを分析します（時刻はすべて JST）
+            対局ペース・着順内訳・時間帯・曜日・連続対局数ごとのパフォーマンスを分析します（時刻はすべて JST）
           </p>
         </div>
         <div className="inline-flex rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
@@ -708,9 +708,21 @@ export function TrendsView({
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <h3 className="text-xs font-semibold text-slate-300">1日の連戦数別パフォーマンス</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-300">連続対局数別パフォーマンス</h3>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                    data?.activity.sessionGapMode === 'auto'
+                      ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                      : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
+                  }`}
+                >
+                  {data?.activity.sessionGapMode === 'auto' ? '自動閾値' : '既定閾値'}:{' '}
+                  {data?.activity.sessionGapMinutes ?? 60}分以内
+                </span>
+              </div>
               <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
-                同日（JST）の何戦目かで集計。連戦による疲労・集中力低下の傾向を確認できます
+                選択期間の対局間隔分布（4時間以内の75%点）から決定した {data?.activity.sessionGapMinutes ?? 60} 分以内を連戦として集計（日付跨ぎも継続）。期間を切り替えると当時の打ち方に合わせて閾値も自動調整されます
               </p>
               <EChart option={dailyOrderOption} height={260} />
             </div>

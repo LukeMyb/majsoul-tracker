@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateActivity } from './activity.js';
+import {
+  aggregateActivity,
+  DEFAULT_SESSION_GAP_MINUTES,
+  estimateSessionGap,
+} from './activity.js';
 import { getJstDateParts } from './date.js';
 import type { MatchRecord } from './schemas.js';
 
@@ -15,14 +19,15 @@ function makeMatch(
   hour: number,
   rank: number,
   gradingScore: number,
-  gameType: 'pl3' | 'pl4' = 'pl4',
+  options: { gameType?: 'pl3' | 'pl4'; minute?: number; durationMin?: number } = {},
 ): MatchRecord {
-  const startTime = jstUnixSec(dateJst, hour);
+  const { gameType = 'pl4', minute = 0, durationMin = 20 } = options;
+  const startTime = jstUnixSec(dateJst, hour, minute);
   return {
     uuid,
     gameType,
     startTime,
-    endTime: startTime + 1200,
+    endTime: startTime + durationMin * 60,
     dateJst,
     modeId: gameType === 'pl4' ? 12 : 24,
     rank,
@@ -45,6 +50,7 @@ describe('getJstDateParts', () => {
 describe('aggregateActivity', () => {
   it('returns empty summary when no matches exist', () => {
     const res = aggregateActivity('pl4', []);
+    expect(res.sessionGapMinutes).toBe(DEFAULT_SESSION_GAP_MINUTES);
     expect(res.summary).toEqual({
       totalMatches: 0,
       activeDays: 0,
@@ -60,67 +66,126 @@ describe('aggregateActivity', () => {
     expect(res.byWeekday[0]?.avgRank).toBeNull();
   });
 
-  it('computes KPI summary, weekday, hour, time slot, and daily game order for pl4', () => {
+  it('computes KPI summary, weekday, hour, time slot, and session-based consecutive order for pl4', () => {
     // 2026-05-04 = Mon, 2026-05-05 = Tue, 2026-05-07 = Thu (streak: 2 days)
     const matches: MatchRecord[] = [
-      // Mon: 7 games (tests 6+ bucket)
-      makeMatch('m1', '2026-05-04', 1, 1, 100),
-      makeMatch('m2', '2026-05-04', 8, 2, 30),
-      makeMatch('m3', '2026-05-04', 14, 3, -20),
-      makeMatch('m4', '2026-05-04', 20, 4, -120),
-      makeMatch('m5', '2026-05-04', 21, 1, 100),
-      makeMatch('m6', '2026-05-04', 22, 4, -120),
-      makeMatch('m7', '2026-05-04', 23, 3, -10),
-      // Tue: 1 game
-      makeMatch('t1', '2026-05-05', 20, 1, 90),
-      // Thu: 1 game
-      makeMatch('th1', '2026-05-07', 21, 2, 40),
+      // Mon: 朝・昼は数時間空いているので別セッション（それぞれ1戦目）
+      makeMatch('m1', '2026-05-04', 1, 1, 100), // 01:00-01:20 -> 1戦目
+      makeMatch('m2', '2026-05-04', 8, 2, 30), // 08:00-08:20 -> 1戦目（間隔 > 60分）
+      makeMatch('m3', '2026-05-04', 14, 3, -20), // 14:00-14:20 -> 1戦目（間隔 > 60分）
+      // Mon夜〜Tue深夜: 60分以内の連続7戦（日付跨ぎも含めて連戦継続）
+      makeMatch('s1', '2026-05-04', 20, 4, -120, { minute: 0 }), // 20:00-20:20 -> 1戦目
+      makeMatch('s2', '2026-05-04', 20, 1, 100, { minute: 30 }), // 20:30-20:50 -> 2戦目
+      makeMatch('s3', '2026-05-04', 21, 2, 30, { minute: 10 }), // 21:10-21:30 -> 3戦目
+      makeMatch('s4', '2026-05-04', 22, 3, -20, { minute: 0 }), // 22:00-22:20 -> 4戦目
+      makeMatch('s5', '2026-05-04', 23, 2, 20, { minute: 0 }), // 23:00-23:20 -> 5戦目
+      makeMatch('s6', '2026-05-04', 23, 4, -120, { minute: 35 }), // 23:35-23:55 -> 6戦目+
+      makeMatch('s7', '2026-05-05', 0, 3, -10, { minute: 15 }), // 翌00:15-00:35 -> 6戦目+（日付跨ぎ継続）
+      // Thu: 1戦
+      makeMatch('th1', '2026-05-07', 21, 2, 40), // 1戦目
     ];
 
     const res = aggregateActivity('pl4', matches);
 
-    expect(res.summary.totalMatches).toBe(9);
+    expect(res.summary.totalMatches).toBe(11);
     expect(res.summary.activeDays).toBe(3);
-    expect(res.summary.avgMatchesPerActiveDay).toBeCloseTo(3);
-    expect(res.summary.maxMatchesInDay).toBe(7);
+    expect(res.summary.avgMatchesPerActiveDay).toBeCloseTo(11 / 3);
+    expect(res.summary.maxMatchesInDay).toBe(9);
     expect(res.summary.maxMatchesDate).toBe('2026-05-04');
     expect(res.summary.longestStreakDays).toBe(2);
 
-    // Weekday: Mon (index 0) has 7 matches
+    // Weekday: Mon (index 0) has 9 matches
     const mon = res.byWeekday[0]!;
     expect(mon.key).toBe('mon');
-    expect(mon.matchCount).toBe(7);
-    expect(mon.rankCounts).toEqual([2, 1, 2, 2]);
-    expect(mon.avgRank).toBeCloseTo((1 + 2 + 3 + 4 + 1 + 4 + 3) / 7);
-    expect(mon.topRate).toBeCloseTo(2 / 7);
-    expect(mon.lastAvoidRate).toBeCloseTo(5 / 7);
-    expect(mon.totalGradingScore).toBe(-40);
+    expect(mon.matchCount).toBe(9);
+    expect(mon.rankCounts).toEqual([2, 3, 2, 2]);
 
-    // Hour 20: m4 (rank 4) + t1 (rank 1)
+    // Hour 20: s1 (rank 4) + s2 (rank 1)
     const hour20 = res.byHour[20]!;
     expect(hour20.matchCount).toBe(2);
     expect(hour20.avgRank).toBeCloseTo(2.5);
-    expect(hour20.totalGradingScore).toBe(-30);
+    expect(hour20.totalGradingScore).toBe(-20);
 
-    // Time slots: late_night(1), morning(1), afternoon(1), evening(6)
-    expect(res.byTimeSlot.map((s) => s.matchCount)).toEqual([1, 1, 1, 6]);
+    // Time slots: late_night(m1, s7=2), morning(m2=1), afternoon(m3=1), evening(s1..s6, th1=7)
+    expect(res.byTimeSlot.map((s) => s.matchCount)).toEqual([2, 1, 1, 7]);
 
-    // Daily order: 1st has 3 (m1, t1, th1), 2nd..5th have 1 each, 6+ has 2 (m6, m7)
-    expect(res.byDailyGameOrder.map((b) => b.matchCount)).toEqual([3, 1, 1, 1, 1, 2]);
-    const firstGame = res.byDailyGameOrder[0]!;
-    expect(firstGame.avgRank).toBeCloseTo((1 + 1 + 2) / 3);
-    const sixthPlus = res.byDailyGameOrder[5]!;
-    expect(sixthPlus.avgRank).toBeCloseTo((4 + 3) / 2);
+    // Session consecutive order:
+    // 1戦目: m1, m2, m3, s1, th1 (5)
+    // 2戦目: s2 (1), 3戦目: s3 (1), 4戦目: s4 (1), 5戦目: s5 (1)
+    // 6戦目+: s6, s7 (2)
+    expect(res.byDailyGameOrder.map((b) => b.matchCount)).toEqual([5, 1, 1, 1, 1, 2]);
+    expect(res.byDailyGameOrder[0]!.avgRank).toBeCloseTo((1 + 2 + 3 + 4 + 2) / 5);
+    expect(res.byDailyGameOrder[5]!.avgRank).toBeCloseTo((4 + 3) / 2);
   });
 
   it('computes rankCounts length 3 and lastAvoidRate for pl3', () => {
     const matches: MatchRecord[] = [
-      makeMatch('p1', '2026-05-04', 20, 1, 100, 'pl3'),
-      makeMatch('p2', '2026-05-04', 21, 3, -100, 'pl3'),
+      makeMatch('p1', '2026-05-04', 20, 1, 100, { gameType: 'pl3' }),
+      makeMatch('p2', '2026-05-04', 21, 3, -100, { gameType: 'pl3' }),
     ];
     const res = aggregateActivity('pl3', matches);
     const mon = res.byWeekday[0]!;
     expect(mon.rankCounts).toEqual([1, 0, 1]);
     expect(mon.lastAvoidRate).toBeCloseTo(0.5);
+    // 20:00-20:20 -> 21:00-21:20 (gap = 40 min <= 60 min -> 2戦目)
+    expect(res.sessionGapMode).toBe('fallback');
+    expect(res.byDailyGameOrder[0]!.matchCount).toBe(1);
+    expect(res.byDailyGameOrder[1]!.matchCount).toBe(1);
+  });
+});
+
+describe('estimateSessionGap', () => {
+  function buildSeriesWithGaps(gapsMinutes: readonly number[]): MatchRecord[] {
+    const matches: MatchRecord[] = [];
+    let currentStartSec = jstUnixSec('2026-05-04', 10, 0);
+    const durationSec = 20 * 60;
+    for (let i = 0; i <= gapsMinutes.length; i += 1) {
+      matches.push({
+        uuid: `g-${i}`,
+        gameType: 'pl3',
+        startTime: currentStartSec,
+        endTime: currentStartSec + durationSec,
+        dateJst: '2026-05-04',
+        modeId: 24,
+        rank: 1,
+        score: 35000,
+        gradingScore: 50,
+      });
+      if (i < gapsMinutes.length) {
+        currentStartSec += durationSec + gapsMinutes[i]! * 60;
+      }
+    }
+    return matches;
+  }
+
+  it('falls back to 60 minutes when fewer than 10 intra-window intervals exist', () => {
+    const matches = buildSeriesWithGaps([2, 3, 5, 2, 1]);
+    const res = estimateSessionGap(matches);
+    expect(res.mode).toBe('fallback');
+    expect(res.minutes).toBe(DEFAULT_SESSION_GAP_MINUTES);
+    expect(res.sampleCount).toBe(5);
+  });
+
+  it('adapts threshold to 15 minutes for rapid consecutive play style', () => {
+    const matches = buildSeriesWithGaps([1, 1, 2, 2, 3, 1, 2, 5, 1, 2, 10, 300]);
+    const res = estimateSessionGap(matches);
+    expect(res.mode).toBe('auto');
+    expect(res.minutes).toBe(15);
+    expect(res.sampleCount).toBe(11);
+  });
+
+  it('adapts threshold to 45 minutes when short breaks between matches are common', () => {
+    const matches = buildSeriesWithGaps([2, 5, 10, 15, 20, 30, 35, 40, 45, 50, 60, 120]);
+    const res = estimateSessionGap(matches);
+    expect(res.mode).toBe('auto');
+    expect(res.minutes).toBe(45);
+    expect(res.sampleCount).toBe(12);
+  });
+
+  it('respects explicit sessionGapMinutes option as manual mode', () => {
+    const matches = buildSeriesWithGaps([1, 1, 2, 2, 3, 1, 2, 5, 1, 2, 10]);
+    const res = aggregateActivity('pl3', matches, { sessionGapMinutes: 90 });
+    expect(res.sessionGapMode).toBe('manual');
+    expect(res.sessionGapMinutes).toBe(90);
   });
 });

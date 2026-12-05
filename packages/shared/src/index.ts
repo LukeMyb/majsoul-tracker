@@ -32,8 +32,19 @@ export {
 } from './date.js';
 export type { JstDateParts } from './date.js';
 
-export { aggregateActivity } from './activity.js';
-export type { ActivityBucket, ActivityKpiSummary, ActivitySummary } from './activity.js';
+export {
+  aggregateActivity,
+  DEFAULT_SESSION_GAP_MINUTES,
+  estimateSessionGap,
+} from './activity.js';
+export type {
+  ActivityBucket,
+  ActivityKpiSummary,
+  ActivitySummary,
+  AggregateActivityOptions,
+  SessionGapMode,
+  SessionGapResolution,
+} from './activity.js';
 
 export {
   extractPlayerLevel,

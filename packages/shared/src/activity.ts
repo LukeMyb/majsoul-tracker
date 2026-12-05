@@ -24,16 +24,39 @@ export interface ActivityKpiSummary {
   readonly longestStreakDays: number;
 }
 
+export const DEFAULT_SESSION_GAP_MINUTES = 60;
+const SESSION_GAP_WINDOW_MINUTES = 240;
+const SESSION_GAP_PERCENTILE = 0.75;
+const SESSION_GAP_MIN_SAMPLES = 10;
+const SESSION_GAP_CANDIDATES = [15, 20, 30, 45, 60, 75, 90, 120] as const;
+
+export type SessionGapMode = 'auto' | 'fallback' | 'manual';
+
+export interface SessionGapResolution {
+  readonly minutes: number;
+  readonly mode: SessionGapMode;
+  readonly sampleCount: number;
+}
+
 export interface ActivitySummary {
   readonly summary: ActivityKpiSummary;
+  /** 連戦セッション判定の最大間隔（分） */
+  readonly sessionGapMinutes: number;
+  /** 閾値の決定方式（auto: 期間データから自動判定 / fallback: サンプル少のため既定値 / manual: 明示指定） */
+  readonly sessionGapMode: SessionGapMode;
   /** 月曜始まり（月・火・水・木・金・土・日） */
   readonly byWeekday: readonly ActivityBucket[];
   /** JST 0時〜23時 */
   readonly byHour: readonly ActivityBucket[];
   /** 深夜(0-5) / 朝(6-11) / 昼(12-17) / 夜(18-23) */
   readonly byTimeSlot: readonly ActivityBucket[];
-  /** 1日の何戦目か（1戦目〜5戦目・6戦目+） */
+  /** セッション内の連続対局数別（1戦目〜5戦目・6戦目+） */
   readonly byDailyGameOrder: readonly ActivityBucket[];
+}
+
+export interface AggregateActivityOptions {
+  /** 前の対局終了から次の対局開始までの間隔がこの分数以内なら連戦としてカウント（未指定時は期間データから自動判定） */
+  readonly sessionGapMinutes?: number;
 }
 
 const WEEKDAY_SPECS: readonly {
@@ -165,18 +188,99 @@ function computeLongestStreakDays(sortedUniqueDates: readonly string[]): number 
   return longest;
 }
 
+function toUnixMs(ts: number): number {
+  return ts < 1e12 ? ts * 1000 : ts;
+}
+
+function computePercentile(sortedAsc: readonly number[], p: number): number {
+  if (sortedAsc.length === 0) return 0;
+  const idx = (sortedAsc.length - 1) * p;
+  const lo = Math.floor(idx);
+  const hi = Math.min(lo + 1, sortedAsc.length - 1);
+  const frac = idx - lo;
+  return (sortedAsc[lo] ?? 0) * (1 - frac) + (sortedAsc[hi] ?? 0) * frac;
+}
+
+function snapSessionGapMinutes(rawMinutes: number): number {
+  let best: number = SESSION_GAP_CANDIDATES[0];
+  let bestDiff = Math.abs(best - rawMinutes);
+  for (let i = 1; i < SESSION_GAP_CANDIDATES.length; i += 1) {
+    const candidate = SESSION_GAP_CANDIDATES[i]!;
+    const diff = Math.abs(candidate - rawMinutes);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/**
+ * 対局一覧（startTime 昇順）の対局間隔分布から、連戦セッション判定の閾値（分）をルールベースで決定する。
+ *
+ * - 前局終了〜次局開始が 4時間（240分）以内の間隔を対象に 75パーセンタイルを算出し、
+ *   [15, 20, 30, 45, 60, 75, 90, 120] 分へスナップする。
+ * - 対象サンプルが 10 件未満の場合は既定値（60分）にフォールバックする。
+ */
+export function estimateSessionGap(
+  sortedMatches: readonly MatchRecord[],
+): SessionGapResolution {
+  const withinWindowGaps: number[] = [];
+  let prevEndMs: number | null = null;
+
+  for (const m of sortedMatches) {
+    const startMs = toUnixMs(m.startTime);
+    const endMs = Math.max(startMs, toUnixMs(m.endTime));
+    if (prevEndMs !== null) {
+      const gapMin = (startMs - prevEndMs) / (60 * 1000);
+      if (gapMin >= 0 && gapMin <= SESSION_GAP_WINDOW_MINUTES) {
+        withinWindowGaps.push(gapMin);
+      }
+    }
+    prevEndMs = endMs;
+  }
+
+  if (withinWindowGaps.length < SESSION_GAP_MIN_SAMPLES) {
+    return {
+      minutes: DEFAULT_SESSION_GAP_MINUTES,
+      mode: 'fallback',
+      sampleCount: withinWindowGaps.length,
+    };
+  }
+
+  withinWindowGaps.sort((a, b) => a - b);
+  const p75 = computePercentile(withinWindowGaps, SESSION_GAP_PERCENTILE);
+  return {
+    minutes: snapSessionGapMinutes(p75),
+    mode: 'auto',
+    sampleCount: withinWindowGaps.length,
+  };
+}
+
 /**
  * 対局一覧（startTime 昇順推奨）から稼働・コンディション分析用の集計を生成する。
  */
 export function aggregateActivity(
   gameType: GameType,
   matches: readonly MatchRecord[],
+  options: AggregateActivityOptions = {},
 ): ActivitySummary {
   const { playerCount } = GAME_TYPE_META[gameType];
 
   const sortedMatches = [...matches].sort(
     (a, b) => a.startTime - b.startTime || a.uuid.localeCompare(b.uuid),
   );
+
+  const gapResolution: SessionGapResolution =
+    options.sessionGapMinutes !== undefined && options.sessionGapMinutes > 0
+      ? {
+          minutes: options.sessionGapMinutes,
+          mode: 'manual',
+          sampleCount: Math.max(0, sortedMatches.length - 1),
+        }
+      : estimateSessionGap(sortedMatches);
+  const sessionGapMinutes = gapResolution.minutes;
+  const sessionGapMs = sessionGapMinutes * 60 * 1000;
 
   const weekdayBuckets = WEEKDAY_SPECS.map((s) =>
     createMutableBucket(s.key, s.label, playerCount),
@@ -199,6 +303,8 @@ export function aggregateActivity(
   );
 
   const dailyMatchCounts = new Map<string, number>();
+  let prevEndMs: number | null = null;
+  let sessionOrder = 0;
 
   for (const m of sortedMatches) {
     const jst = getJstDateParts(m.startTime);
@@ -213,13 +319,22 @@ export function aggregateActivity(
     const slotIdx = getTimeSlotIndex(jst.hour);
     addMatchToBucket(timeSlotBuckets[slotIdx]!, m, playerCount);
 
-    // 1日の連戦数（m.dateJst ごとの昇順カウント）
+    // 稼働日ごとの対局数カウント
     const dayKey = m.dateJst || jst.dateJst;
-    const orderInDay = (dailyMatchCounts.get(dayKey) ?? 0) + 1;
-    dailyMatchCounts.set(dayKey, orderInDay);
+    dailyMatchCounts.set(dayKey, (dailyMatchCounts.get(dayKey) ?? 0) + 1);
+
+    // 連続対局数（前局終了から sessionGapMinutes 分以内なら連戦継続、日付跨ぎも継続）
+    const startMs = toUnixMs(m.startTime);
+    const endMs = Math.max(startMs, toUnixMs(m.endTime));
+    if (prevEndMs !== null && startMs - prevEndMs <= sessionGapMs) {
+      sessionOrder += 1;
+    } else {
+      sessionOrder = 1;
+    }
+    prevEndMs = endMs;
 
     const orderBucketIdx =
-      orderInDay <= DAILY_ORDER_MAX_SINGLE ? orderInDay - 1 : DAILY_ORDER_MAX_SINGLE;
+      sessionOrder <= DAILY_ORDER_MAX_SINGLE ? sessionOrder - 1 : DAILY_ORDER_MAX_SINGLE;
     addMatchToBucket(dailyOrderBuckets[orderBucketIdx]!, m, playerCount);
   }
 
@@ -246,6 +361,8 @@ export function aggregateActivity(
       maxMatchesDate,
       longestStreakDays: computeLongestStreakDays(sortedDates),
     },
+    sessionGapMinutes,
+    sessionGapMode: gapResolution.mode,
     byWeekday: weekdayBuckets.map((b) => finalizeBucket(b, playerCount)),
     byHour: hourBuckets.map((b) => finalizeBucket(b, playerCount)),
     byTimeSlot: timeSlotBuckets.map((b) => finalizeBucket(b, playerCount)),
