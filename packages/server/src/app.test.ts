@@ -635,4 +635,48 @@ describe('server REST API', () => {
     const cancelIdle = await app.request('/api/jobs/current/cancel', { method: 'POST' });
     expect(cancelIdle.status).toBe(404);
   });
+
+  it('POST /api/clipboard/image validates PNG payload and invokes clipboard writer', async () => {
+    const copiedBuffers: Buffer[] = [];
+    const client = new AmaeApiClient({
+      baseUrl: mockConfig.amaeApiBaseUrl,
+      playerId: mockConfig.playerId,
+      requestIntervalMs: 1500,
+    });
+    const app = createApp({
+      config: mockConfig,
+      dbManager,
+      client,
+      copyImageToClipboard: async (png) => {
+        copiedBuffers.push(png);
+      },
+    });
+
+    // Content-Type 不正は 415
+    const wrongType = await app.request('/api/clipboard/image', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: 'not-a-png',
+    });
+    expect(wrongType.status).toBe(415);
+
+    // PNG シグネチャ不正は 400
+    const badPng = await app.request('/api/clipboard/image', {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: new Uint8Array([1, 2, 3, 4]),
+    });
+    expect(badPng.status).toBe(400);
+
+    // 正常な PNG ヘッダ付きデータは 200
+    const validPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+    const okRes = await app.request('/api/clipboard/image', {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: validPng,
+    });
+    expect(okRes.status).toBe(200);
+    expect(copiedBuffers).toHaveLength(1);
+    expect(copiedBuffers[0]?.equals(Buffer.from(validPng))).toBe(true);
+  });
 });

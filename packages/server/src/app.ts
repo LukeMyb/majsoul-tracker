@@ -52,12 +52,14 @@ import type {
   PlayerDbManager,
   TrackerRepository,
 } from '@majsoul-tracker/collector';
+import { copyPngToSystemClipboard, isPngBuffer } from './clipboard.js';
 import { JobManager } from './jobManager.js';
 
 export interface ServerDependencies {
   readonly config: AppConfig;
   readonly dbManager: PlayerDbManager;
   readonly client: AmaeApiClient;
+  readonly copyImageToClipboard?: (png: Buffer) => Promise<void>;
 }
 
 const DATE_JST_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -474,7 +476,12 @@ function buildMatchSeries(
 }
 
 export function createApp(deps: ServerDependencies): Hono {
-  const { config, dbManager, client } = deps;
+  const {
+    config,
+    dbManager,
+    client,
+    copyImageToClipboard = copyPngToSystemClipboard,
+  } = deps;
   const app = new Hono();
   const jobManager = new JobManager(dbManager, client);
 
@@ -1213,6 +1220,38 @@ export function createApp(deps: ServerDependencies): Hono {
     const results = await jobManager.runSync(pid.value, targetGameTypes);
     const response: SyncRunResponse = { results };
     return c.json(response);
+  });
+
+  // --- clipboard fallback (for non-secure HTTP origins such as Tailscale/LAN IP) ---
+
+  const MAX_CLIPBOARD_IMAGE_BYTES = 25 * 1024 * 1024;
+
+  app.post('/api/clipboard/image', async (c) => {
+    const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('image/png')) {
+      return c.json({ error: 'Content-Type は image/png を指定してください' }, 415);
+    }
+
+    const arrayBuffer = await c.req.arrayBuffer();
+    if (arrayBuffer.byteLength === 0) {
+      return c.json({ error: '画像データが空です' }, 400);
+    }
+    if (arrayBuffer.byteLength > MAX_CLIPBOARD_IMAGE_BYTES) {
+      return c.json({ error: '画像サイズが大きすぎます（上限 25MB）' }, 413);
+    }
+
+    const pngBuffer = Buffer.from(arrayBuffer);
+    if (!isPngBuffer(pngBuffer)) {
+      return c.json({ error: '有効な PNG 画像データではありません' }, 400);
+    }
+
+    try {
+      await copyImageToClipboard(pngBuffer);
+      return c.json({ copied: true });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: `クリップボードへのコピーに失敗しました: ${message}` }, 500);
+    }
   });
 
   return app;

@@ -73,22 +73,61 @@ export async function exportViewAsPng(
   return filename;
 }
 
+async function copyPngViaServerFallback(blob: Blob): Promise<void> {
+  const res = await fetch('/api/clipboard/image', {
+    method: 'POST',
+    headers: { 'content-type': 'image/png' },
+    body: blob,
+  });
+  if (!res.ok) {
+    let errorMsg = `HTTP ${res.status} ${res.statusText}`;
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body.error) errorMsg = body.error;
+    } catch {
+      // ignore non-JSON body
+    }
+    throw new Error(errorMsg);
+  }
+}
+
 export async function copyViewAsPngToClipboard(
   sourceEl: HTMLElement,
   metadata: ExportMetadata,
   options: ExportOptions,
 ): Promise<void> {
-  if (
-    typeof navigator === 'undefined' ||
-    !navigator.clipboard ||
-    typeof navigator.clipboard.write !== 'function' ||
-    typeof ClipboardItem === 'undefined'
-  ) {
-    throw new Error(
-      'このブラウザ環境では画像のクリップボードコピーに対応していません。「PNG 画像を保存」をご利用ください。',
-    );
+  const blobPromise = renderViewToPngBlob(sourceEl, metadata, options);
+
+  const canUseBrowserClipboard =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.clipboard) &&
+    typeof navigator.clipboard.write === 'function' &&
+    typeof ClipboardItem !== 'undefined';
+
+  if (canUseBrowserClipboard) {
+    try {
+      // Promise を直接渡すことで Brave / Chrome / Safari のユーザージェスチャー期限切れを回避
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+      return;
+    } catch {
+      // 権限拒否や非対応時はローカルサーバー経由にフォールバック
+    }
   }
 
-  const blob = await renderViewToPngBlob(sourceEl, metadata, options);
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  const blob = await blobPromise;
+  try {
+    await copyPngViaServerFallback(blob);
+  } catch (err: unknown) {
+    const detail = err instanceof Error ? err.message : String(err);
+    const isInsecureHttp =
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'http:' &&
+      !window.isSecureContext;
+    if (isInsecureHttp) {
+      throw new Error(
+        `HTTP (${window.location.host}) 経由のためブラウザのクリップボードAPIが制限されており、サーバー経由コピーも失敗しました (${detail})。サーバーを再起動するか、http://localhost:${window.location.port || '3812'} で開いてお試しください。`,
+      );
+    }
+    throw new Error(`クリップボードへのコピーに失敗しました: ${detail}`);
+  }
 }
