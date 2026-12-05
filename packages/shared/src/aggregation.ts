@@ -1,5 +1,7 @@
 import { GAME_TYPE_META } from './constants.js';
 import type { GameType } from './constants.js';
+import { computeRankPerformance } from './rankPerformance.js';
+import type { RankPerformanceSummary } from './rankPerformance.js';
 import type { MatchRecord, PlayerExtendedStats } from './schemas.js';
 
 export interface BasicStatsSummary {
@@ -84,6 +86,7 @@ export interface ExtendedStatsSummary {
 export interface OverviewStats {
   readonly basic: BasicStatsSummary;
   readonly extended: ExtendedStatsSummary;
+  readonly rankPerformance: RankPerformanceSummary;
 }
 
 export function aggregateMatches(
@@ -431,12 +434,14 @@ export function aggregateExtendedStats(
 
 export function aggregateOverview(
   gameType: GameType,
-  matches: readonly Pick<MatchRecord, 'rank' | 'score' | 'gradingScore'>[],
+  matches: readonly Pick<MatchRecord, 'modeId' | 'rank' | 'score' | 'gradingScore'>[],
   statsList: readonly PlayerExtendedStats[],
+  referenceLevel: number | null = null,
 ): OverviewStats {
   return {
     basic: aggregateMatches(gameType, matches),
     extended: aggregateExtendedStats(statsList),
+    rankPerformance: computeRankPerformance(gameType, matches, referenceLevel),
   };
 }
 

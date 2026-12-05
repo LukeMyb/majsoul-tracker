@@ -700,6 +700,22 @@ export function CompareView({
   const basicA = data?.periodA.overview.basic;
   const basicB = data?.periodB.overview.basic;
   const basicDiff = data?.diff.basic;
+  const rankPerfA = data?.periodA.overview.rankPerformance;
+  const rankPerfB = data?.periodB.overview.rankPerformance;
+  const expectedPtDiff =
+    rankPerfA?.expectedGradingPt !== null &&
+    rankPerfA?.expectedGradingPt !== undefined &&
+    rankPerfB?.expectedGradingPt !== null &&
+    rankPerfB?.expectedGradingPt !== undefined
+      ? rankPerfB.expectedGradingPt - rankPerfA.expectedGradingPt
+      : null;
+  const stableRankDiff =
+    rankPerfA?.stableRankIndex !== null &&
+    rankPerfA?.stableRankIndex !== undefined &&
+    rankPerfB?.stableRankIndex !== null &&
+    rankPerfB?.stableRankIndex !== undefined
+      ? rankPerfB.stableRankIndex - rankPerfA.stableRankIndex
+      : null;
   const extA = data?.periodA.overview.extended;
   const extB = data?.periodB.overview.extended;
   const extDiff = data?.diff.extended;
@@ -731,6 +747,44 @@ export function CompareView({
       b: formatSignedInteger(basicB?.totalGradingScore),
       diffText: formatSignedInteger(basicDiff?.totalGradingScore),
       diffColor: getDiffColorClass(basicDiff?.totalGradingScore ?? null, 'higher'),
+    },
+    {
+      label: '1戦あたりpt期待値',
+      a:
+        rankPerfA?.expectedGradingPt !== null && rankPerfA?.expectedGradingPt !== undefined
+          ? `${formatSignedDecimal(rankPerfA.expectedGradingPt, 1)} pt`
+          : '—',
+      b:
+        rankPerfB?.expectedGradingPt !== null && rankPerfB?.expectedGradingPt !== undefined
+          ? `${formatSignedDecimal(rankPerfB.expectedGradingPt, 1)} pt`
+          : '—',
+      diffText:
+        expectedPtDiff !== null ? `${formatSignedDecimal(expectedPtDiff, 1)} pt` : '—',
+      diffColor: getDiffColorClass(expectedPtDiff, 'higher'),
+    },
+    {
+      label: '安定段位',
+      a: rankPerfA?.stableRankLabel
+        ? `${rankPerfA.stableRankLabel}${
+            rankPerfA.nextStableRankLabel &&
+            rankPerfA.stableRankLabel !== '雀士1未満' &&
+            rankPerfA.stableRankProgress !== null
+              ? ` (${Math.round(rankPerfA.stableRankProgress * 100)}%)`
+              : ''
+          }${rankPerfA.isLowSample ? ' ?' : ''}`
+        : '—',
+      b: rankPerfB?.stableRankLabel
+        ? `${rankPerfB.stableRankLabel}${
+            rankPerfB.nextStableRankLabel &&
+            rankPerfB.stableRankLabel !== '雀士1未満' &&
+            rankPerfB.stableRankProgress !== null
+              ? ` (${Math.round(rankPerfB.stableRankProgress * 100)}%)`
+              : ''
+          }${rankPerfB.isLowSample ? ' ?' : ''}`
+        : '—',
+      diffText:
+        stableRankDiff !== null ? `${formatSignedDecimal(stableRankDiff, 1)} 段` : '—',
+      diffColor: getDiffColorClass(stableRankDiff, 'higher'),
     },
     {
       label: 'トップ率 (1位)',

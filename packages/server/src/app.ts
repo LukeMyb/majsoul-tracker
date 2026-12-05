@@ -662,17 +662,39 @@ export function createApp(deps: ServerDependencies): Hono {
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
 
-    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
-      resolvePeriodData(repo, {
+    const { resolved, latestLevel } = dbManager.withPlayerRepo(pid.value, (repo) => {
+      const data = resolvePeriodData(repo, {
         gameType: gt.value,
         from: from.value,
         to: to.value,
         recent: recent.value,
         skip: skip.value,
         modeIds: modes.value,
-      }),
+      });
+      let lv: number | null = null;
+      if (data.ascMatches.length > 0) {
+        const latestRow =
+          recent.value !== undefined || skip.value !== undefined
+            ? repo.queryMatches(
+                { gameType: gt.value, modeIds: modes.value },
+                { order: 'desc', limit: 1, offset: skip.value ?? 0, includeRawJson: true },
+              )[0]
+            : repo.queryMatches(
+                { gameType: gt.value, modeIds: modes.value, from: from.value, to: to.value },
+                { order: 'desc', limit: 1, includeRawJson: true },
+              )[0];
+        if (latestRow?.rawJson) {
+          lv = extractPlayerLevel(latestRow.rawJson, pid.value);
+        }
+      }
+      return { resolved: data, latestLevel: lv };
+    });
+    const overview = aggregateOverview(
+      gt.value,
+      resolved.ascMatches,
+      resolved.extendedStatsList,
+      latestLevel,
     );
-    const overview = aggregateOverview(gt.value, resolved.ascMatches, resolved.extendedStatsList);
 
     const response: OverviewResponse = {
       gameType: gt.value,
@@ -681,6 +703,7 @@ export function createApp(deps: ServerDependencies): Hono {
       modeIds: modes.value,
       basic: overview.basic,
       extended: overview.extended,
+      rankPerformance: overview.rankPerformance,
     };
     return c.json(response);
   });
@@ -729,36 +752,78 @@ export function createApp(deps: ServerDependencies): Hono {
     const modes = parseModesParam(c.req.query('modes'), gt.value);
     if (!modes.ok) return c.json({ error: modes.error }, 400);
 
-    const resolvedA = dbManager.withPlayerRepo(pidA.value, (repo) =>
-      resolvePeriodData(repo, {
-        gameType: gt.value,
-        from: fromA.value,
-        to: toA.value,
-        recent: recentA.value,
-        skip: skipA.value,
-        modeIds: modes.value,
-      }),
+    const { resolved: resolvedA, latestLevel: latestLevelA } = dbManager.withPlayerRepo(
+      pidA.value,
+      (repo) => {
+        const data = resolvePeriodData(repo, {
+          gameType: gt.value,
+          from: fromA.value,
+          to: toA.value,
+          recent: recentA.value,
+          skip: skipA.value,
+          modeIds: modes.value,
+        });
+        let lv: number | null = null;
+        if (data.ascMatches.length > 0) {
+          const latestRow =
+            recentA.value !== undefined || skipA.value !== undefined
+              ? repo.queryMatches(
+                  { gameType: gt.value, modeIds: modes.value },
+                  { order: 'desc', limit: 1, offset: skipA.value ?? 0, includeRawJson: true },
+                )[0]
+              : repo.queryMatches(
+                  { gameType: gt.value, modeIds: modes.value, from: fromA.value, to: toA.value },
+                  { order: 'desc', limit: 1, includeRawJson: true },
+                )[0];
+          if (latestRow?.rawJson) {
+            lv = extractPlayerLevel(latestRow.rawJson, pidA.value);
+          }
+        }
+        return { resolved: data, latestLevel: lv };
+      },
     );
-    const resolvedB = dbManager.withPlayerRepo(pidB.value, (repo) =>
-      resolvePeriodData(repo, {
-        gameType: gt.value,
-        from: fromB.value,
-        to: toB.value,
-        recent: recentB.value,
-        skip: skipB.value,
-        modeIds: modes.value,
-      }),
+    const { resolved: resolvedB, latestLevel: latestLevelB } = dbManager.withPlayerRepo(
+      pidB.value,
+      (repo) => {
+        const data = resolvePeriodData(repo, {
+          gameType: gt.value,
+          from: fromB.value,
+          to: toB.value,
+          recent: recentB.value,
+          skip: skipB.value,
+          modeIds: modes.value,
+        });
+        let lv: number | null = null;
+        if (data.ascMatches.length > 0) {
+          const latestRow =
+            recentB.value !== undefined || skipB.value !== undefined
+              ? repo.queryMatches(
+                  { gameType: gt.value, modeIds: modes.value },
+                  { order: 'desc', limit: 1, offset: skipB.value ?? 0, includeRawJson: true },
+                )[0]
+              : repo.queryMatches(
+                  { gameType: gt.value, modeIds: modes.value, from: fromB.value, to: toB.value },
+                  { order: 'desc', limit: 1, includeRawJson: true },
+                )[0];
+          if (latestRow?.rawJson) {
+            lv = extractPlayerLevel(latestRow.rawJson, pidB.value);
+          }
+        }
+        return { resolved: data, latestLevel: lv };
+      },
     );
 
     const overviewA = aggregateOverview(
       gt.value,
       resolvedA.ascMatches,
       resolvedA.extendedStatsList,
+      latestLevelA,
     );
     const overviewB = aggregateOverview(
       gt.value,
       resolvedB.ascMatches,
       resolvedB.extendedStatsList,
+      latestLevelB,
     );
 
     const response: CompareResponse = {

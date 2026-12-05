@@ -60,6 +60,9 @@ export {
 } from './aggregation.js';
 export type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
 
+export { computeRankPerformance } from './rankPerformance.js';
+export type { RankPerformanceSummary } from './rankPerformance.js';
+
 export { buildPaifuUrl, computeBasicDiff, computeExtendedDiff } from './api.js';
 export type {
   BasicStatsDiff,

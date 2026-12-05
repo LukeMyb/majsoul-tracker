@@ -13,6 +13,7 @@ import {
   formatInteger,
   formatJstDateTime,
   formatPercent,
+  formatSignedDecimal,
   formatSignedInteger,
   formatSignedPercent,
 } from '../lib/format.js';
@@ -963,6 +964,7 @@ export function DashboardView({
 
   const basic = overview?.basic;
   const extended = overview?.extended;
+  const rankPerf = overview?.rankPerformance;
   const winDealInDiff =
     extended?.winRate !== null &&
     extended?.winRate !== undefined &&
@@ -1085,77 +1087,232 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* 着順分布 横向き棒グラフ */}
-        <div className="mt-4 rounded-lg border border-slate-800/80 bg-[#0d1117] p-3.5">
-          {(() => {
-            const counts = basic?.rankCounts ?? Array.from({ length: meta.playerCount }, () => 0);
-            const rates = basic?.rankRates ?? Array.from({ length: meta.playerCount }, () => null);
-            const maxPct = Math.max(...rates.map((r) => (r !== null ? r * 100 : 0)), 0);
-            const scaleMax = Math.min(100, Math.max(50, Math.ceil((maxPct + 5) / 10) * 10));
-            const evenPct = 100 / meta.playerCount;
-            const evenLeft = (evenPct / scaleMax) * 100;
+        {/* 着順分布 ＋ 段位パフォーマンス（安定段位・pt期待値） */}
+        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-[2fr_1fr]">
+          {/* 着順分布 横向き棒グラフ */}
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3.5">
+            {(() => {
+              const counts = basic?.rankCounts ?? Array.from({ length: meta.playerCount }, () => 0);
+              const rates = basic?.rankRates ?? Array.from({ length: meta.playerCount }, () => null);
+              const maxPct = Math.max(...rates.map((r) => (r !== null ? r * 100 : 0)), 0);
+              const scaleMax = Math.min(100, Math.max(50, Math.ceil((maxPct + 5) / 10) * 10));
+              const evenPct = 100 / meta.playerCount;
+              const evenLeft = (evenPct / scaleMax) * 100;
 
-            return (
-              <>
-                <div className="mb-2.5 grid grid-cols-[44px_1fr_112px] items-center gap-3 text-xs">
-                  <span className="whitespace-nowrap font-medium text-slate-300">着順分布</span>
-                  <div className="relative h-5">
-                    <div
-                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-800/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-600/80 tabular-nums"
-                      style={{ left: `${evenLeft}%` }}
-                    >
-                      {evenPct.toFixed(1)}%
-                    </div>
-                  </div>
-                  <span className="text-right text-[11px] text-slate-500 tabular-nums">
-                    均等基準 {evenPct.toFixed(1)}%
-                  </span>
-                </div>
-
-                <div className="relative">
-                  {/* 均等基準の連続ガイドライン（全着順バーを貫通） */}
-                  <div className="pointer-events-none absolute inset-0 grid grid-cols-[44px_1fr_112px] gap-3">
-                    <div />
-                    <div className="relative">
+              return (
+                <>
+                  <div className="mb-2.5 grid grid-cols-[44px_1fr_112px] items-center gap-3 text-xs">
+                    <span className="whitespace-nowrap font-medium text-slate-300">着順分布</span>
+                    <div className="relative h-5">
                       <div
-                        className="absolute inset-y-0 z-10 border-l-2 border-dashed border-slate-100/80 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]"
+                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-800/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-600/80 tabular-nums"
                         style={{ left: `${evenLeft}%` }}
-                      />
+                      >
+                        {evenPct.toFixed(1)}%
+                      </div>
                     </div>
-                    <div />
+                    <span className="text-right text-[11px] text-slate-500 tabular-nums">
+                      均等基準 {evenPct.toFixed(1)}%
+                    </span>
                   </div>
 
-                  <div className="space-y-2">
-                    {counts.map((cnt, idx) => {
-                      const rate = rates[idx] ?? null;
-                      const pct = rate !== null ? rate * 100 : 0;
-                      const barWidth = scaleMax > 0 ? Math.min(100, (pct / scaleMax) * 100) : 0;
-                      return (
-                        <div key={idx} className="grid grid-cols-[44px_1fr_112px] items-center gap-3">
-                          <span
-                            className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
-                          >
-                            {idx + 1}位
-                          </span>
-                          <div className="relative h-5 w-full overflow-hidden rounded bg-slate-900/90">
-                            <div
-                              style={{ width: `${barWidth}%`, backgroundColor: rankColors[idx] }}
-                              title={`${idx + 1}位: ${pct.toFixed(2)}% (${cnt}戦)`}
-                              className="h-full rounded-r transition-all duration-300"
-                            />
+                  <div className="relative">
+                    {/* 均等基準の連続ガイドライン（全着順バーを貫通） */}
+                    <div className="pointer-events-none absolute inset-0 grid grid-cols-[44px_1fr_112px] gap-3">
+                      <div />
+                      <div className="relative">
+                        <div
+                          className="absolute inset-y-0 z-10 border-l-2 border-dashed border-slate-100/80 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]"
+                          style={{ left: `${evenLeft}%` }}
+                        />
+                      </div>
+                      <div />
+                    </div>
+
+                    <div className="space-y-2">
+                      {counts.map((cnt, idx) => {
+                        const rate = rates[idx] ?? null;
+                        const pct = rate !== null ? rate * 100 : 0;
+                        const barWidth = scaleMax > 0 ? Math.min(100, (pct / scaleMax) * 100) : 0;
+                        return (
+                          <div key={idx} className="grid grid-cols-[44px_1fr_112px] items-center gap-3">
+                            <span
+                              className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
+                            >
+                              {idx + 1}位
+                            </span>
+                            <div className="relative h-5 w-full overflow-hidden rounded bg-slate-900/90">
+                              <div
+                                style={{ width: `${barWidth}%`, backgroundColor: rankColors[idx] }}
+                                title={`${idx + 1}位: ${pct.toFixed(2)}% (${cnt}戦)`}
+                                className="h-full rounded-r transition-all duration-300"
+                              />
+                            </div>
+                            <div className="text-right text-xs tabular-nums">
+                              <span className="font-semibold text-slate-100">{formatPercent(rate)}</span>
+                              <span className="ml-1.5 text-[11px] text-slate-400">({cnt})</span>
+                            </div>
                           </div>
-                          <div className="text-right text-xs tabular-nums">
-                            <span className="font-semibold text-slate-100">{formatPercent(rate)}</span>
-                            <span className="ml-1.5 text-[11px] text-slate-400">({cnt})</span>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
+                </>
+              );
+            })()}
+          </div>
+
+          {/* 段位パフォーマンス（安定段位・1試合あたり段位pt期待値） */}
+          <div className="flex flex-col justify-between rounded-lg border border-slate-800/80 bg-[#0d1117] p-3.5">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-xs font-medium text-slate-300">段位パフォーマンス</span>
+              {rankPerf?.referenceModeLabel && (
+                <span
+                  title="対象期間内で直近に打った卓のルールを基準に算出しています"
+                  className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-400 ring-1 ring-slate-800"
+                >
+                  {rankPerf.referenceModeLabel} 基準
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {(() => {
+                const stableColor =
+                  rankPerf?.stableRankColorLevel !== null &&
+                  rankPerf?.stableRankColorLevel !== undefined
+                    ? getLevelColor(rankPerf.stableRankColorLevel)
+                    : '#94a3b8';
+                const progressPct =
+                  rankPerf?.stableRankProgress !== null &&
+                  rankPerf?.stableRankProgress !== undefined
+                    ? Math.round(rankPerf.stableRankProgress * 100)
+                    : null;
+                const tooltipParts: string[] = [];
+                if (
+                  rankPerf?.stableRankLabel &&
+                  rankPerf.stableRankCurrentPt !== null &&
+                  rankPerf.stableRankCurrentPt !== undefined
+                ) {
+                  const baseLabel =
+                    rankPerf.stableRankLabel === '魂天'
+                      ? '雀聖3'
+                      : rankPerf.stableRankLabel === '雀士1未満'
+                        ? '雀士1'
+                        : rankPerf.stableRankLabel;
+                  tooltipParts.push(
+                    `${baseLabel}基準: ${formatSignedDecimal(rankPerf.stableRankCurrentPt, 1)} pt/戦`,
+                  );
+                }
+                if (
+                  rankPerf?.nextStableRankLabel &&
+                  rankPerf.stableRankNextPt !== null &&
+                  rankPerf.stableRankNextPt !== undefined &&
+                  rankPerf.stableRankLabel !== '雀士1未満'
+                ) {
+                  tooltipParts.push(
+                    `${rankPerf.nextStableRankLabel}基準: ${formatSignedDecimal(rankPerf.stableRankNextPt, 1)} pt/戦`,
+                  );
+                }
+                const stableTooltip = tooltipParts.join(' / ');
+
+                return (
+                  <div
+                    className="rounded-md border border-slate-800/70 bg-[#161b22]/70 p-2.5"
+                    title={stableTooltip || undefined}
+                  >
+                    <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                      <span>安定段位</span>
+                      {rankPerf?.isLowSample && rankPerf.stableRankLabel && (
+                        <span
+                          title="対局数が100戦未満のため、安定段位のブレが大きくなります"
+                          className="rounded bg-amber-500/15 px-1 text-[10px] font-semibold text-amber-300"
+                        >
+                          ?
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="mt-1 text-lg font-bold tabular-nums"
+                      style={{ color: stableColor }}
+                    >
+                      {rankPerf?.stableRankLabel ?? '—'}
+                    </div>
+                    {progressPct !== null ? (
+                      <div className="mt-1.5 space-y-1">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${progressPct}%`,
+                              backgroundColor: stableColor,
+                            }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-slate-400 tabular-nums">
+                          {rankPerf?.nextStableRankLabel ? (
+                            <>
+                              <span>{progressPct}%</span>
+                              <span className="truncate text-slate-500">
+                                → {rankPerf.nextStableRankLabel}
+                              </span>
+                            </>
+                          ) : rankPerf?.isNoLast ? (
+                            <span className="text-slate-500">ラス0回（上限なし）</span>
+                          ) : (
+                            <span className="truncate text-slate-500">
+                              雀聖3基準{' '}
+                              {rankPerf?.stableRankCurrentPt !== null &&
+                              rankPerf?.stableRankCurrentPt !== undefined
+                                ? `${formatSignedDecimal(rankPerf.stableRankCurrentPt, 1)} pt/戦`
+                                : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-0.5 text-[10px] text-slate-500">
+                        収支±0となる理論段位
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              <div className="rounded-md border border-slate-800/70 bg-[#161b22]/70 p-2.5">
+                <div className="text-[11px] text-slate-400">段位pt期待値 / 戦</div>
+                <div
+                  className={`mt-1 text-lg font-bold tabular-nums ${
+                    rankPerf?.expectedGradingPt === null ||
+                    rankPerf?.expectedGradingPt === undefined
+                      ? 'text-slate-400'
+                      : rankPerf.expectedGradingPt > 0
+                        ? 'text-emerald-400'
+                        : rankPerf.expectedGradingPt < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-100'
+                  }`}
+                >
+                  {rankPerf?.expectedGradingPt !== null &&
+                  rankPerf?.expectedGradingPt !== undefined
+                    ? `${formatSignedDecimal(rankPerf.expectedGradingPt, 1)} pt`
+                    : '—'}
                 </div>
-              </>
-            );
-          })()}
+                <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+                  {rankPerf?.referenceLevelLabel
+                    ? `${rankPerf.referenceLevelLabel} 換算`
+                    : '実績平均'}
+                  {rankPerf?.actualAvgGradingPt !== null &&
+                    rankPerf?.actualAvgGradingPt !== undefined &&
+                    rankPerf?.expectedGradingPt !== null &&
+                    rankPerf?.expectedGradingPt !== undefined &&
+                    Math.abs(rankPerf.actualAvgGradingPt - rankPerf.expectedGradingPt) >= 0.05 && (
+                      <span> / 実績 {formatSignedDecimal(rankPerf.actualAvgGradingPt, 1)}</span>
+                    )}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -1519,6 +1676,46 @@ export function DashboardView({
                   }`}
                 >
                   {basic ? `${formatSignedInteger(basic.totalGradingScore)} pt` : '—'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">1戦あたりpt期待値</dt>
+                <dd
+                  className={`font-semibold tabular-nums ${
+                    (rankPerf?.expectedGradingPt ?? 0) > 0
+                      ? 'text-emerald-400'
+                      : (rankPerf?.expectedGradingPt ?? 0) < 0
+                        ? 'text-rose-400'
+                        : 'text-slate-100'
+                  }`}
+                >
+                  {rankPerf?.expectedGradingPt !== null &&
+                  rankPerf?.expectedGradingPt !== undefined
+                    ? `${formatSignedDecimal(rankPerf.expectedGradingPt, 1)} pt`
+                    : '—'}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <dt className="text-slate-400">安定段位</dt>
+                <dd
+                  className="font-semibold tabular-nums"
+                  style={{
+                    color:
+                      rankPerf?.stableRankColorLevel !== null &&
+                      rankPerf?.stableRankColorLevel !== undefined
+                        ? getLevelColor(rankPerf.stableRankColorLevel)
+                        : '#cbd5e1',
+                  }}
+                >
+                  {rankPerf?.stableRankLabel
+                    ? `${rankPerf.stableRankLabel}${
+                        rankPerf.nextStableRankLabel &&
+                        rankPerf.stableRankLabel !== '雀士1未満' &&
+                        rankPerf.stableRankProgress !== null
+                          ? ` (${Math.round(rankPerf.stableRankProgress * 100)}%)`
+                          : ''
+                      }${rankPerf.isLowSample ? ' ?' : ''}`
+                    : '—'}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-1.5">

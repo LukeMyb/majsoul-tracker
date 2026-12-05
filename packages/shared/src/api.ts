@@ -1,6 +1,7 @@
 import { diffNullable } from './aggregation.js';
 import type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
 import type { GameType, ModeId } from './constants.js';
+import type { RankPerformanceSummary } from './rankPerformance.js';
 import type { MatchRecord, Milestone, SyncLog } from './schemas.js';
 
 export type TrendGranularity = 'day' | 'week' | 'month';
@@ -42,6 +43,7 @@ export interface OverviewResponse {
   readonly modeIds: readonly ModeId[];
   readonly basic: BasicStatsSummary;
   readonly extended: ExtendedStatsSummary;
+  readonly rankPerformance: RankPerformanceSummary;
 }
 
 export interface BasicStatsDiff {
