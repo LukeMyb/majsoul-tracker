@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MODE_IDS_BY_GAME_TYPE } from '@majsoul-tracker/shared';
+import { getModesForGameType, MODE_IDS_BY_GAME_TYPE } from '@majsoul-tracker/shared';
 import type {
   CollectorJobSnapshot,
   ConfigResponse,
@@ -32,6 +32,7 @@ import {
 } from './lib/storage.js';
 import { CompareView } from './components/CompareView.js';
 import { DashboardView } from './components/DashboardView.js';
+import { ExportModal } from './components/ExportModal.js';
 import { GlobalFilters } from './components/GlobalFilters.js';
 import type { RangeMode } from './components/GlobalFilters.js';
 import { Header } from './components/Header.js';
@@ -246,8 +247,10 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [milestoneDrawerOpen, setMilestoneDrawerOpen] = useState(false);
   const [playerManagerOpen, setPlayerManagerOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [activeJob, setActiveJob] = useState<CollectorJobSnapshot | null>(null);
   const lastHandledJobIdRef = useRef<string | null>(null);
+  const exportContainerRef = useRef<HTMLDivElement | null>(null);
 
   const activePlayerId: number | null = useMemo(() => {
     if (selectedPlayerId !== null && selfPlayerId !== null && selectedPlayerId === selfPlayerId) {
@@ -261,6 +264,44 @@ export default function App() {
     const targetId = activePlayerId ?? selfPlayerId;
     return players.find((p) => p.playerId === targetId) ?? players[0] ?? null;
   }, [players, activePlayerId, selfPlayerId]);
+
+  const exportMetadataBase = useMemo(() => {
+    let rangeLabel = '';
+    if (activeTab !== 'compare') {
+      if (currentRange.rangeMode === 'count') {
+        if (currentRange.recentMatches === null) {
+          rangeLabel = '全期間';
+        } else if (currentRange.skipMatches > 0) {
+          rangeLabel = `最新から${currentRange.skipMatches}戦前までの${currentRange.recentMatches}戦`;
+        } else {
+          rangeLabel = `直近${currentRange.recentMatches}戦`;
+        }
+      } else if (currentRange.from || currentRange.to) {
+        rangeLabel = `${currentRange.from || '開始'} 〜 ${currentRange.to || '現在'}`;
+      } else {
+        rangeLabel = '全期間';
+      }
+    }
+
+    const modeDefs = getModesForGameType(gameType);
+    const allSelected =
+      modeDefs.length > 0 && modeDefs.every((m) => selectedModes.includes(m.id));
+    const modesLabel = allSelected
+      ? '全卓'
+      : modeDefs
+          .filter((m) => selectedModes.includes(m.id))
+          .map((m) => m.label)
+          .join(' / ');
+
+    return {
+      tab: activeTab,
+      gameType,
+      playerName: activePlayer?.name ?? '',
+      playerId: activePlayer?.playerId ?? null,
+      rangeLabel,
+      modesLabel,
+    };
+  }, [activeTab, currentRange, gameType, selectedModes, activePlayer]);
 
   const applyPlayersResponse = useCallback((res: { selfPlayerId: number; players: readonly PlayerSummary[] }) => {
     setSelfPlayerId(res.selfPlayerId);
@@ -655,6 +696,7 @@ export default function App() {
         onChangeTab={setActiveTab}
         milestoneCount={allMilestones.length}
         onOpenMilestones={() => setMilestoneDrawerOpen(true)}
+        onOpenExport={() => setExportModalOpen(true)}
         syncStatus={syncStatus}
         isSyncing={isSyncing || activeJob !== null}
         onTriggerSync={handleTriggerSync}
@@ -763,61 +805,70 @@ export default function App() {
           showDateRange={activeTab !== 'compare'}
         />
 
-        {activeTab === 'dashboard' && (
-          <DashboardView
-            gameType={gameType}
-            overview={overview}
-            matches={matches}
-            milestones={milestones}
-            loading={loading}
-            pageOffset={pageOffset}
-            pageLimit={PAGE_LIMIT}
-            onChangePageOffset={setPageOffset}
-            rangeMode={dashboardRange.rangeMode}
-            skipMatches={dashboardSkip}
-            isRangeFiltered={isDashboardRangeFiltered}
-            onApplyDateRange={handleApplyDateRangeToAllTabs}
-            onApplyMatchCountRange={handleApplyMatchCountRangeToAllTabs}
-          />
-        )}
+        <div ref={exportContainerRef} className="space-y-4">
+          {activeTab === 'dashboard' && (
+            <DashboardView
+              gameType={gameType}
+              overview={overview}
+              matches={matches}
+              milestones={milestones}
+              loading={loading}
+              pageOffset={pageOffset}
+              pageLimit={PAGE_LIMIT}
+              onChangePageOffset={setPageOffset}
+              rangeMode={dashboardRange.rangeMode}
+              skipMatches={dashboardSkip}
+              isRangeFiltered={isDashboardRangeFiltered}
+              onApplyDateRange={handleApplyDateRangeToAllTabs}
+              onApplyMatchCountRange={handleApplyMatchCountRangeToAllTabs}
+            />
+          )}
 
-        {activeTab === 'compare' && (
-          <CompareView
-            playerId={activePlayerId}
-            gameType={gameType}
-            selectedModes={selectedModes}
-            milestones={milestones}
-            minDate={config?.dateRanges[gameType].minDate ?? null}
-            maxDate={config?.dateRanges[gameType].maxDate ?? null}
-          />
-        )}
+          {activeTab === 'compare' && (
+            <CompareView
+              playerId={activePlayerId}
+              gameType={gameType}
+              selectedModes={selectedModes}
+              milestones={milestones}
+              minDate={config?.dateRanges[gameType].minDate ?? null}
+              maxDate={config?.dateRanges[gameType].maxDate ?? null}
+            />
+          )}
 
-        {activeTab === 'trends' && (
-          <TrendsView
-            playerId={activePlayerId}
-            gameType={gameType}
-            from={trendsFrom}
-            to={trendsTo}
-            recent={trendsRecent}
-            skip={trendsSkip}
-            selectedModes={selectedModes}
-            milestones={milestones}
-          />
-        )}
+          {activeTab === 'trends' && (
+            <TrendsView
+              playerId={activePlayerId}
+              gameType={gameType}
+              from={trendsFrom}
+              to={trendsTo}
+              recent={trendsRecent}
+              skip={trendsSkip}
+              selectedModes={selectedModes}
+              milestones={milestones}
+            />
+          )}
 
-        {activeTab === 'luckSkill' && (
-          <LuckSkillView
-            playerId={activePlayerId}
-            gameType={gameType}
-            from={luckSkillFrom}
-            to={luckSkillTo}
-            recent={luckSkillRecent}
-            skip={luckSkillSkip}
-            selectedModes={selectedModes}
-            milestones={milestones}
-          />
-        )}
+          {activeTab === 'luckSkill' && (
+            <LuckSkillView
+              playerId={activePlayerId}
+              gameType={gameType}
+              from={luckSkillFrom}
+              to={luckSkillTo}
+              recent={luckSkillRecent}
+              skip={luckSkillSkip}
+              selectedModes={selectedModes}
+              milestones={milestones}
+            />
+          )}
+        </div>
       </main>
+
+      <ExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        getExportTarget={() => exportContainerRef.current}
+        metadataBase={exportMetadataBase}
+      />
 
       <MilestoneDrawer
         open={milestoneDrawerOpen}

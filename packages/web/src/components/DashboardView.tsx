@@ -1372,7 +1372,10 @@ export function DashboardView({
           )}
 
         {brushPreview && (isCountMode ? onApplyMatchCountRange : onApplyDateRange) ? (
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs">
+          <div
+            data-export-ignore
+            className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs"
+          >
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-200 tabular-nums">
               <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
                 <CalendarRange className="h-3.5 w-3.5" />
@@ -1442,7 +1445,10 @@ export function DashboardView({
           </div>
         ) : (
           (canBrushSelect || (isRangeFiltered && onApplyDateRange)) && (
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+            <div
+              data-export-ignore
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400"
+            >
               {canBrushSelect ? (
                 <span className="inline-flex items-center gap-1.5">
                   <CalendarRange className="h-3.5 w-3.5 text-slate-500" />
@@ -1590,12 +1596,18 @@ export function DashboardView({
       </section>
 
       {/* 4. 対局履歴テーブル */}
-      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+      <section
+        data-export-section="match-history"
+        className="rounded-xl border border-slate-800 bg-[#161b22] p-4"
+      >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-200">
             対局履歴（全 {totalMatches} 戦）
           </h2>
-          <div className="flex items-center gap-2 text-xs text-slate-400 tabular-nums">
+          <div
+            data-export-ignore
+            className="flex items-center gap-2 text-xs text-slate-400 tabular-nums"
+          >
             <span>
               {currentPage} / {totalPages} ページ
             </span>
@@ -1627,7 +1639,9 @@ export function DashboardView({
                 <th className="py-2 pr-4 font-medium">順位</th>
                 <th className="py-2 pr-4 text-right font-medium">素点</th>
                 <th className="py-2 pr-4 text-right font-medium">段位pt</th>
-                <th className="py-2 text-right font-medium">牌譜</th>
+                <th data-export-sensitive="paifu" className="py-2 text-right font-medium">
+                  牌譜
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 tabular-nums">
@@ -1660,7 +1674,7 @@ export function DashboardView({
                   >
                     {formatSignedInteger(m.gradingScore)}
                   </td>
-                  <td className="py-2 text-right">
+                  <td data-export-sensitive="paifu" className="py-2 text-right">
                     <a
                       href={m.paifuUrl}
                       target="_blank"

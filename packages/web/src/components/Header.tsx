@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  Download,
   Flag,
   GitCompareArrows,
   RefreshCw,
@@ -27,6 +28,7 @@ interface HeaderProps {
   readonly onChangeTab: (tab: ActiveTab) => void;
   readonly milestoneCount: number;
   readonly onOpenMilestones: () => void;
+  readonly onOpenExport: () => void;
   readonly syncStatus: SyncStatusResponse | null;
   readonly isSyncing: boolean;
   readonly onTriggerSync: () => void;
@@ -51,6 +53,7 @@ export function Header({
   onChangeTab,
   milestoneCount,
   onOpenMilestones,
+  onOpenExport,
   syncStatus,
   isSyncing,
   onTriggerSync,
@@ -212,6 +215,16 @@ export function Header({
             <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 tabular-nums">
               {milestoneCount}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenExport}
+            title="現在のタブの戦績を PNG / HTML でエクスポート"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-sky-500/50 hover:text-sky-200"
+          >
+            <Download className="h-3.5 w-3.5 text-sky-400" />
+            エクスポート
           </button>
 
           <div className="hidden text-right text-[11px] leading-tight text-slate-400 sm:block">
