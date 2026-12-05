@@ -22,6 +22,6 @@ export interface ExportMetadata {
 export const EXPORT_TAB_LABELS: Readonly<Record<ExportTab, string>> = {
   dashboard: 'ダッシュボード',
   compare: '期間比較',
-  trends: '時系列トレンド',
+  trends: '稼働・コンディション',
   luckSkill: '運・実力分析',
 };

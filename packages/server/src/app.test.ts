@@ -207,19 +207,29 @@ describe('server REST API', () => {
     expect(body.diff.extended.winRate).toBeCloseTo(-0.2);
   });
 
-  it('GET /api/trends groups by day and month', async () => {
+  it('GET /api/trends groups by day and month and includes activity summary', async () => {
     const app = makeApp();
     const dayRes = await app.request('/api/trends?gameType=pl3&granularity=day');
     expect(dayRes.status).toBe(200);
     const dayBody = (await dayRes.json()) as TrendsResponse;
     expect(dayBody.points).toHaveLength(2);
     expect(dayBody.points[0]?.bucket).toBe('2026-11-01');
+    expect(dayBody.points[0]?.rankCounts).toEqual([1, 0, 0]);
+    expect(dayBody.points[0]?.totalGradingScore).toBe(180);
+    expect(dayBody.activity.summary.totalMatches).toBe(2);
+    expect(dayBody.activity.summary.activeDays).toBe(2);
+    expect(dayBody.activity.summary.longestStreakDays).toBe(1);
+    expect(dayBody.activity.byWeekday).toHaveLength(7);
+    expect(dayBody.activity.byHour).toHaveLength(24);
+    expect(dayBody.activity.byTimeSlot).toHaveLength(4);
+    expect(dayBody.activity.byDailyGameOrder).toHaveLength(6);
 
     const monthRes = await app.request('/api/trends?gameType=pl3&granularity=month');
     expect(monthRes.status).toBe(200);
     const monthBody = (await monthRes.json()) as TrendsResponse;
     expect(monthBody.points).toHaveLength(1);
     expect(monthBody.points[0]?.bucket).toBe('2026-11');
+    expect(monthBody.points[0]?.rankCounts).toEqual([1, 0, 1]);
   });
 
   it('GET /api/matches returns paged items with paifuUrl and ascending series', async () => {

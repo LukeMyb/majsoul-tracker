@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { z } from 'zod';
 import {
+  aggregateActivity,
   aggregateMatches,
   aggregateExtendedStats,
   aggregateExtendedStatsForAnalysis,
@@ -922,6 +923,8 @@ export function createApp(deps: ServerDependencies): Hono {
         bucket,
         matchCount: basic.matchCount,
         roundCount: ext.roundCount,
+        rankCounts: basic.rankCounts,
+        totalGradingScore: basic.totalGradingScore,
         avgRank: basic.avgRank,
         topRate: basic.topRate,
         rentaiRate: basic.rentaiRate,
@@ -936,6 +939,8 @@ export function createApp(deps: ServerDependencies): Hono {
       };
     });
 
+    const activity = aggregateActivity(gt.value, resolved.ascMatches);
+
     const response: TrendsResponse = {
       gameType: gt.value,
       from: resolved.resolvedFrom,
@@ -943,6 +948,7 @@ export function createApp(deps: ServerDependencies): Hono {
       modeIds: modes.value,
       granularity,
       points,
+      activity,
     };
     return c.json(response);
   });

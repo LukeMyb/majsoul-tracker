@@ -1,11 +1,11 @@
 import {
+  Activity,
   BarChart3,
   Download,
   Flag,
   GitCompareArrows,
   RefreshCw,
   Scale,
-  TrendingUp,
   User,
   Users,
 } from 'lucide-react';
@@ -186,8 +186,8 @@ export function Header({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <TrendingUp className="h-3.5 w-3.5" />
-            時系列トレンド
+            <Activity className="h-3.5 w-3.5" />
+            稼働・コンディション
           </button>
           <button
             type="button"

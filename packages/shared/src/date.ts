@@ -17,6 +17,36 @@ export function toJstDateString(unixTimestamp: number): string {
   return `${year}-${month}-${day}`;
 }
 
+export interface JstDateParts {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  /** 0=日, 1=月, ..., 6=土 (Date#getUTCDay 準拠) */
+  readonly dayOfWeek: number;
+  /** 0..23 */
+  readonly hour: number;
+  readonly dateJst: string;
+}
+
+/**
+ * Unix秒またはUnixミリ秒を JST (UTC+9) の日時要素へ分解する。
+ */
+export function getJstDateParts(unixTimestamp: number): JstDateParts {
+  const ms = unixTimestamp < 1e12 ? unixTimestamp * 1000 : unixTimestamp;
+  const jst = new Date(ms + JST_OFFSET_MS);
+  const year = jst.getUTCFullYear();
+  const month = jst.getUTCMonth() + 1;
+  const day = jst.getUTCDate();
+  return {
+    year,
+    month,
+    day,
+    dayOfWeek: jst.getUTCDay(),
+    hour: jst.getUTCHours(),
+    dateJst: `${year}-${pad2(month)}-${pad2(day)}`,
+  };
+}
+
 /**
  * YYYY-MM-DD (JST) の 00:00:00.000 を Unixミリ秒 (UTC) へ変換する。
  */

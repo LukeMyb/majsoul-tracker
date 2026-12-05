@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { EChartsCoreOption } from 'echarts';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
 import type {
+  ActivityBucket,
   GameType,
   Milestone,
   ModeId,
@@ -9,10 +10,22 @@ import type {
   TrendsResponse,
 } from '@majsoul-tracker/shared';
 import { fetchTrends } from '../lib/api.js';
+import {
+  formatDecimal,
+  formatInteger,
+  formatPercent,
+  formatSignedInteger,
+} from '../lib/format.js';
 import { createEnumParser, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 
 const parseGranularity = createEnumParser(['day', 'week', 'month'] as const);
+const parseOverlayMetric = createEnumParser(['avgRank', 'pt'] as const);
+
+type OverlayMetric = 'avgRank' | 'pt';
+
+const MIN_SAMPLE_FOR_INSIGHT = 10;
+const LOW_SAMPLE_THRESHOLD = 5;
 
 interface TrendsViewProps {
   readonly playerId: number | null;
@@ -25,13 +38,27 @@ interface TrendsViewProps {
   readonly milestones: readonly Milestone[];
 }
 
-function toRatePct(v: number | null, roundCount: number): number | null {
-  if (v !== null) return Number((v * 100).toFixed(2));
-  return roundCount > 0 ? 0 : null;
+function getRankPalette(playerCount: number): readonly {
+  readonly label: string;
+  readonly color: string;
+}[] {
+  if (playerCount === 3) {
+    return [
+      { label: '1着', color: 'rgba(16, 185, 129, 0.72)' },
+      { label: '2着', color: 'rgba(56, 189, 248, 0.72)' },
+      { label: '3着', color: 'rgba(244, 63, 94, 0.72)' },
+    ];
+  }
+  return [
+    { label: '1着', color: 'rgba(16, 185, 129, 0.72)' },
+    { label: '2着', color: 'rgba(56, 189, 248, 0.72)' },
+    { label: '3着', color: 'rgba(245, 158, 11, 0.72)' },
+    { label: '4着', color: 'rgba(244, 63, 94, 0.72)' },
+  ];
 }
 
-function toRound(v: number | null): number | null {
-  return v !== null ? Math.round(v) : null;
+function formatRankBreakdown(rankCounts: readonly number[]): string {
+  return rankCounts.map((c, idx) => `${idx + 1}着:${c}`).join(' / ');
 }
 
 function resolveMilestoneBucketIndex(
@@ -41,6 +68,141 @@ function resolveMilestoneBucketIndex(
 ): number {
   const targetKey = granularity === 'month' ? dateJst.slice(0, 7) : dateJst;
   return buckets.findIndex((b) => b >= targetKey);
+}
+
+function buildConditionChartOption(params: {
+  readonly buckets: readonly ActivityBucket[];
+  readonly playerCount: number;
+  readonly baseAvgRank: number;
+  readonly barColor: string;
+  readonly lineColor: string;
+  readonly rotateLabels?: boolean;
+}): EChartsCoreOption {
+  const { buckets, playerCount, baseAvgRank, barColor, lineColor, rotateLabels = false } = params;
+  const labels = buckets.map((b) => b.label);
+
+  return {
+    backgroundColor: 'transparent',
+    tooltip: {
+      trigger: 'axis',
+      backgroundColor: '#161b22',
+      borderColor: '#30363d',
+      textStyle: { color: '#e6edf3', fontSize: 12 },
+      formatter: (raw: unknown) => {
+        const items = Array.isArray(raw) ? raw : [raw];
+        const first = items[0] as { dataIndex?: number } | undefined;
+        const idx = first?.dataIndex;
+        if (typeof idx !== 'number') return '';
+        const b = buckets[idx];
+        if (!b) return '';
+        if (b.matchCount === 0) {
+          return `<div style="font-weight:600;margin-bottom:4px">${b.label}</div><div style="color:#94a3b8">対局なし</div>`;
+        }
+        const lowNote =
+          b.matchCount < LOW_SAMPLE_THRESHOLD
+            ? ' <span style="color:#fbbf24;font-size:11px">(サンプル少)</span>'
+            : '';
+        const ptColor =
+          b.totalGradingScore > 0
+            ? '#34d399'
+            : b.totalGradingScore < 0
+              ? '#fb7185'
+              : '#cbd5e1';
+        return [
+          `<div style="font-weight:600;margin-bottom:4px">${b.label}${lowNote}</div>`,
+          `<div>対局数: <b>${b.matchCount}戦</b> <span style="color:#94a3b8">(${formatRankBreakdown(b.rankCounts)})</span></div>`,
+          `<div>平均順位: <b>${formatDecimal(b.avgRank, 2)}</b></div>`,
+          `<div>トップ率 / ラス回避率: <b>${formatPercent(b.topRate, 1)}</b> / <b>${formatPercent(b.lastAvoidRate, 1)}</b></div>`,
+          `<div>合計pt: <b style="color:${ptColor}">${formatSignedInteger(b.totalGradingScore)} pt</b></div>`,
+        ].join('');
+      },
+    },
+    legend: {
+      top: 0,
+      right: 12,
+      textStyle: { color: '#94a3b8', fontSize: 11 },
+    },
+    grid: { left: 46, right: 46, top: 42, bottom: rotateLabels ? 38 : 30 },
+    xAxis: {
+      type: 'category',
+      data: labels,
+      axisLine: { lineStyle: { color: '#334155' } },
+      axisLabel: {
+        color: '#94a3b8',
+        fontSize: 11,
+        interval: 0,
+        rotate: rotateLabels ? 30 : 0,
+      },
+    },
+    yAxis: [
+      {
+        type: 'value',
+        name: '平均順位',
+        nameGap: 14,
+        nameTextStyle: { color: '#94a3b8', fontSize: 11 },
+        inverse: true,
+        min: 1,
+        max: playerCount,
+        axisLabel: { color: '#94a3b8', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#1e293b' } },
+      },
+      {
+        type: 'value',
+        name: '対局数',
+        nameGap: 14,
+        nameTextStyle: { color: '#64748b', fontSize: 11 },
+        min: 0,
+        minInterval: 1,
+        axisLabel: { color: '#64748b', fontSize: 11 },
+        splitLine: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: '対局数',
+        type: 'bar',
+        yAxisIndex: 1,
+        data: buckets.map((b) => b.matchCount),
+        itemStyle: { color: barColor, borderRadius: [3, 3, 0, 0] },
+        barMaxWidth: 26,
+      },
+      {
+        name: '平均順位',
+        type: 'line',
+        yAxisIndex: 0,
+        data: buckets.map((b) =>
+          b.avgRank !== null
+            ? {
+                value: Number(b.avgRank.toFixed(3)),
+                symbolSize: b.matchCount < LOW_SAMPLE_THRESHOLD ? 5 : 8,
+                itemStyle: {
+                  color: lineColor,
+                  opacity: b.matchCount < LOW_SAMPLE_THRESHOLD ? 0.5 : 1,
+                },
+              }
+            : null,
+        ),
+        smooth: false,
+        connectNulls: false,
+        lineStyle: { width: 2.2, color: lineColor },
+        itemStyle: { color: lineColor },
+        markLine: {
+          symbol: ['none', 'none'],
+          data: [
+            {
+              yAxis: baseAvgRank,
+              lineStyle: { color: '#64748b', type: 'dashed' },
+              label: {
+                formatter: `基準 ${baseAvgRank.toFixed(2)}`,
+                color: '#94a3b8',
+                fontSize: 10,
+              },
+            },
+          ],
+        },
+      },
+    ],
+  };
 }
 
 export function TrendsView({
@@ -57,6 +219,11 @@ export function TrendsView({
     'trends.granularity',
     'day',
     parseGranularity,
+  );
+  const [overlayMetric, setOverlayMetric] = usePersistedState<OverlayMetric>(
+    'trends.overlayMetric',
+    'avgRank',
+    parseOverlayMetric,
   );
   const [data, setData] = useState<TrendsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,13 +260,16 @@ export function TrendsView({
 
   const meta = GAME_TYPE_META[gameType];
 
-  const { rankOption, ratesOption, scoresOption } = useMemo<{
-    rankOption: EChartsCoreOption;
-    ratesOption: EChartsCoreOption;
-    scoresOption: EChartsCoreOption;
+  const { volumeOption, hourOption, weekdayOption, dailyOrderOption, slotHighlights } = useMemo<{
+    volumeOption: EChartsCoreOption;
+    hourOption: EChartsCoreOption;
+    weekdayOption: EChartsCoreOption;
+    dailyOrderOption: EChartsCoreOption;
+    slotHighlights: { bestKey: string | null; worstKey: string | null };
   }>(() => {
     const points = data?.points ?? [];
     const buckets = points.map((p) => p.bucket);
+    const palette = getRankPalette(meta.playerCount);
 
     const milestoneLines = milestones
       .map((ms) => {
@@ -125,28 +295,55 @@ export function TrendsView({
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);
 
-    const commonTooltip = {
-      trigger: 'axis',
-      backgroundColor: '#161b22',
-      borderColor: '#30363d',
-      textStyle: { color: '#e6edf3', fontSize: 12 },
-    };
+    const stackedBarSeries = palette.map((rankMeta, rankIdx) => ({
+      name: rankMeta.label,
+      type: 'bar',
+      stack: 'ranks',
+      yAxisIndex: 1,
+      data: points.map((p) => p.rankCounts[rankIdx] ?? 0),
+      itemStyle: {
+        color: rankMeta.color,
+        borderRadius: rankIdx === palette.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0],
+      },
+      barMaxWidth: 28,
+    }));
 
-    const commonLegend = {
-      top: 0,
-      right: 12,
-      textStyle: { color: '#94a3b8', fontSize: 11 },
-    };
+    const isAvgRank = overlayMetric === 'avgRank';
 
-    const rankOpt: EChartsCoreOption = {
+    const volumeOpt: EChartsCoreOption = {
       backgroundColor: 'transparent',
-      tooltip: commonTooltip,
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: '#161b22',
+        borderColor: '#30363d',
+        textStyle: { color: '#e6edf3', fontSize: 12 },
+        formatter: (raw: unknown) => {
+          const items = Array.isArray(raw) ? raw : [raw];
+          const first = items[0] as { dataIndex?: number } | undefined;
+          const idx = first?.dataIndex;
+          if (typeof idx !== 'number') return '';
+          const p = points[idx];
+          if (!p) return '';
+          const ptColor =
+            p.totalGradingScore > 0
+              ? '#34d399'
+              : p.totalGradingScore < 0
+                ? '#fb7185'
+                : '#cbd5e1';
+          return [
+            `<div style="font-weight:600;margin-bottom:4px">${p.bucket}</div>`,
+            `<div>対局数: <b>${p.matchCount}戦</b> <span style="color:#94a3b8">(${formatRankBreakdown(p.rankCounts)})</span></div>`,
+            `<div>平均順位: <b>${formatDecimal(p.avgRank, 2)}</b></div>`,
+            `<div>収支pt: <b style="color:${ptColor}">${formatSignedInteger(p.totalGradingScore)} pt</b></div>`,
+          ].join('');
+        },
+      },
       legend: {
         top: 0,
         left: 'center',
         textStyle: { color: '#94a3b8', fontSize: 11 },
       },
-      grid: { left: 48, right: 48, top: 46, bottom: 32 },
+      grid: { left: 52, right: 48, top: 46, bottom: 32 },
       xAxis: {
         type: 'category',
         data: buckets,
@@ -154,57 +351,77 @@ export function TrendsView({
         axisLabel: { color: '#94a3b8', fontSize: 11 },
       },
       yAxis: [
-        {
-          type: 'value',
-          name: '平均順位',
-          nameGap: 14,
-          nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-          inverse: true,
-          min: 1,
-          max: meta.playerCount,
-          axisLabel: { color: '#94a3b8', fontSize: 11 },
-          splitLine: { lineStyle: { color: '#1e293b' } },
-        },
+        isAvgRank
+          ? {
+              type: 'value',
+              name: '平均順位',
+              nameGap: 14,
+              nameTextStyle: { color: '#94a3b8', fontSize: 11 },
+              inverse: true,
+              min: 1,
+              max: meta.playerCount,
+              axisLabel: { color: '#94a3b8', fontSize: 11 },
+              splitLine: { lineStyle: { color: '#1e293b' } },
+            }
+          : {
+              type: 'value',
+              name: '収支pt',
+              nameGap: 14,
+              nameTextStyle: { color: '#94a3b8', fontSize: 11 },
+              axisLabel: { color: '#94a3b8', fontSize: 11 },
+              splitLine: { lineStyle: { color: '#1e293b' } },
+            },
         {
           type: 'value',
           name: '対局数',
           nameGap: 14,
           nameTextStyle: { color: '#64748b', fontSize: 11 },
           min: 0,
+          minInterval: 1,
           axisLabel: { color: '#64748b', fontSize: 11 },
           splitLine: { show: false },
         },
       ],
       series: [
+        ...stackedBarSeries,
         {
-          name: '対局数',
-          type: 'bar',
-          yAxisIndex: 1,
-          data: points.map((p) => p.matchCount),
-          itemStyle: { color: 'rgba(100, 116, 139, 0.28)', borderRadius: [3, 3, 0, 0] },
-          barMaxWidth: 28,
-        },
-        {
-          name: '平均順位',
+          name: isAvgRank ? '平均順位' : '収支pt',
           type: 'line',
           yAxisIndex: 0,
-          data: points.map((p) => (p.avgRank !== null ? Number(p.avgRank.toFixed(3)) : null)),
+          data: points.map((p) =>
+            isAvgRank
+              ? p.avgRank !== null
+                ? Number(p.avgRank.toFixed(3))
+                : null
+              : p.totalGradingScore,
+          ),
           smooth: false,
           connectNulls: true,
-          lineStyle: { width: 2.5, color: '#10b981' },
-          itemStyle: { color: '#10b981' },
+          lineStyle: { width: 2.2, color: isAvgRank ? '#e2e8f0' : '#fbbf24' },
+          itemStyle: { color: isAvgRank ? '#e2e8f0' : '#fbbf24' },
+          z: 5,
           markLine: {
             symbol: ['none', 'none'],
             data: [
-              {
-                yAxis: meta.baseAvgRank,
-                lineStyle: { color: '#64748b', type: 'dashed' },
-                label: {
-                  formatter: `基準 ${meta.baseAvgRank.toFixed(2)}`,
-                  color: '#94a3b8',
-                  fontSize: 10,
-                },
-              },
+              isAvgRank
+                ? {
+                    yAxis: meta.baseAvgRank,
+                    lineStyle: { color: '#64748b', type: 'dashed' },
+                    label: {
+                      formatter: `基準 ${meta.baseAvgRank.toFixed(2)}`,
+                      color: '#94a3b8',
+                      fontSize: 10,
+                    },
+                  }
+                : {
+                    yAxis: 0,
+                    lineStyle: { color: '#64748b', type: 'dashed' },
+                    label: {
+                      formatter: '0 pt',
+                      color: '#94a3b8',
+                      fontSize: 10,
+                    },
+                  },
               ...milestoneLines,
             ],
           },
@@ -212,130 +429,74 @@ export function TrendsView({
       ],
     };
 
-    const ratesOpt: EChartsCoreOption = {
-      backgroundColor: 'transparent',
-      tooltip: {
-        ...commonTooltip,
-        valueFormatter: (val: unknown) => (val === null || val === undefined ? '—' : `${val}%`),
-      },
-      legend: commonLegend,
-      grid: { left: 48, right: 20, top: 36, bottom: 32 },
-      xAxis: {
-        type: 'category',
-        data: buckets,
-        axisLine: { lineStyle: { color: '#334155' } },
-        axisLabel: { color: '#94a3b8', fontSize: 11 },
-      },
-      yAxis: {
-        type: 'value',
-        axisLabel: { color: '#94a3b8', fontSize: 11, formatter: '{value}%' },
-        splitLine: { lineStyle: { color: '#1e293b' } },
-      },
-      series: [
-        {
-          name: '和了率',
-          type: 'line',
-          data: points.map((p) => toRatePct(p.winRate, p.roundCount)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#10b981' },
-          itemStyle: { color: '#10b981' },
-          markLine: {
-            symbol: ['none', 'none'],
-            data: milestoneLines,
-          },
-        },
-        {
-          name: '放銃率',
-          type: 'line',
-          data: points.map((p) => toRatePct(p.dealInRate, p.roundCount)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#f43f5e' },
-          itemStyle: { color: '#f43f5e' },
-        },
-        {
-          name: '立直率',
-          type: 'line',
-          data: points.map((p) => toRatePct(p.riichiRate, p.roundCount)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#38bdf8' },
-          itemStyle: { color: '#38bdf8' },
-        },
-        {
-          name: '副露率',
-          type: 'line',
-          data: points.map((p) => toRatePct(p.callRate, p.roundCount)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#a78bfa' },
-          itemStyle: { color: '#a78bfa' },
-        },
-      ],
-    };
+    const activity = data?.activity;
+    const hourOpt = buildConditionChartOption({
+      buckets: activity?.byHour ?? [],
+      playerCount: meta.playerCount,
+      baseAvgRank: meta.baseAvgRank,
+      barColor: 'rgba(56, 189, 248, 0.34)',
+      lineColor: '#38bdf8',
+      rotateLabels: true,
+    });
 
-    const scoresOpt: EChartsCoreOption = {
-      backgroundColor: 'transparent',
-      tooltip: commonTooltip,
-      legend: commonLegend,
-      grid: { left: 56, right: 20, top: 36, bottom: 32 },
-      xAxis: {
-        type: 'category',
-        data: buckets,
-        axisLine: { lineStyle: { color: '#334155' } },
-        axisLabel: { color: '#94a3b8', fontSize: 11 },
-      },
-      yAxis: {
-        type: 'value',
-        axisLabel: { color: '#94a3b8', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#1e293b' } },
-      },
-      series: [
-        {
-          name: '平均打点',
-          type: 'line',
-          data: points.map((p) => toRound(p.avgWinScore)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#10b981' },
-          itemStyle: { color: '#10b981' },
-          markLine: {
-            symbol: ['none', 'none'],
-            data: milestoneLines,
-          },
-        },
-        {
-          name: '平均放銃点',
-          type: 'line',
-          data: points.map((p) => toRound(p.avgDealInScore)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#f43f5e' },
-          itemStyle: { color: '#f43f5e' },
-        },
-        {
-          name: '調整打点効率',
-          type: 'line',
-          data: points.map((p) => toRound(p.netPointEfficiency)),
-          smooth: false,
-          connectNulls: true,
-          lineStyle: { width: 2, color: '#fbbf24' },
-          itemStyle: { color: '#fbbf24' },
-        },
-      ],
-    };
+    const weekdayOpt = buildConditionChartOption({
+      buckets: activity?.byWeekday ?? [],
+      playerCount: meta.playerCount,
+      baseAvgRank: meta.baseAvgRank,
+      barColor: 'rgba(16, 185, 129, 0.32)',
+      lineColor: '#10b981',
+    });
 
-    return { rankOption: rankOpt, ratesOption: ratesOpt, scoresOption: scoresOpt };
-  }, [data, milestones, granularity, meta.playerCount, meta.baseAvgRank]);
+    const dailyOrderOpt = buildConditionChartOption({
+      buckets: activity?.byDailyGameOrder ?? [],
+      playerCount: meta.playerCount,
+      baseAvgRank: meta.baseAvgRank,
+      barColor: 'rgba(167, 139, 250, 0.34)',
+      lineColor: '#a78bfa',
+    });
+
+    // 時間帯ブロック（深夜/朝/昼/夜）の好調・注意ハイライト判定（10戦以上の区分が2つ以上ある場合）
+    const eligibleSlots = (activity?.byTimeSlot ?? []).filter(
+      (s) => s.matchCount >= MIN_SAMPLE_FOR_INSIGHT && s.avgRank !== null,
+    );
+    let bestKey: string | null = null;
+    let worstKey: string | null = null;
+    if (eligibleSlots.length >= 2) {
+      const sorted = [...eligibleSlots].sort((a, b) => (a.avgRank ?? 9) - (b.avgRank ?? 9));
+      const best = sorted[0];
+      const worst = sorted[sorted.length - 1];
+      if (best && (best.avgRank ?? 9) < meta.baseAvgRank) {
+        bestKey = best.key;
+      }
+      if (worst && worst.key !== bestKey && (worst.avgRank ?? 0) > meta.baseAvgRank) {
+        worstKey = worst.key;
+      }
+    }
+
+    return {
+      volumeOption: volumeOpt,
+      hourOption: hourOpt,
+      weekdayOption: weekdayOpt,
+      dailyOrderOption: dailyOrderOpt,
+      slotHighlights: { bestKey, worstKey },
+    };
+  }, [data, milestones, granularity, overlayMetric, meta.playerCount, meta.baseAvgRank]);
+
+  const summary = data?.activity.summary;
+  const timeSlots = data?.activity.byTimeSlot ?? [];
 
   return (
     <div className="space-y-5">
-      {/* 粒度切替ヘッダー */}
+      {/* ヘッダー */}
       <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#161b22] px-4 py-3">
-        <h2 className="text-sm font-semibold text-slate-200">
-          時系列トレンド（{meta.label}）
-        </h2>
+        <div>
+          <h2 className="text-sm font-semibold text-slate-200">
+            稼働・コンディション分析（{meta.label}）
+          </h2>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            対局ペース・着順内訳・時間帯・曜日・1日の連戦数ごとのパフォーマンスを分析します（時刻はすべて JST）
+          </p>
+        </div>
         <div className="inline-flex rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
           {(
             [
@@ -368,31 +529,191 @@ export function TrendsView({
 
       {loading && !data ? (
         <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-400">
-          トレンドデータを読み込み中...
+          稼働データを読み込み中...
         </div>
-      ) : (data?.points.length ?? 0) === 0 ? (
+      ) : (data?.points.length ?? 0) === 0 || !summary || summary.totalMatches === 0 ? (
         <div className="rounded-xl border border-slate-800 bg-[#161b22] p-12 text-center text-sm text-slate-500">
           対象期間のデータがありません
         </div>
       ) : (
         <>
-          <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-            <h3 className="mb-2 text-xs font-semibold text-slate-300">平均順位 & 対局数</h3>
-            <EChart option={rankOption} height={280} />
+          {/* 稼働サマリー KPI */}
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <div className="text-[11px] font-medium text-slate-400">総対局数 / 稼働日数</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-xl font-bold text-slate-100 tabular-nums">
+                  {formatInteger(summary.totalMatches)}戦
+                </span>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  ({formatInteger(summary.activeDays)}日)
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <div className="text-[11px] font-medium text-slate-400">稼働日あたり平均</div>
+              <div className="mt-1 text-xl font-bold text-sky-300 tabular-nums">
+                {formatDecimal(summary.avgMatchesPerActiveDay, 1)}
+                <span className="ml-1 text-xs font-normal text-slate-400">戦 / 日</span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <div className="text-[11px] font-medium text-slate-400">1日最多対局</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-xl font-bold text-emerald-300 tabular-nums">
+                  {formatInteger(summary.maxMatchesInDay)}戦
+                </span>
+                {summary.maxMatchesDate && (
+                  <span className="text-xs text-slate-400 tabular-nums">
+                    ({summary.maxMatchesDate})
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <div className="text-[11px] font-medium text-slate-400">最長連続稼働</div>
+              <div className="mt-1 text-xl font-bold text-amber-300 tabular-nums">
+                {formatInteger(summary.longestStreakDays)}
+                <span className="ml-1 text-xs font-normal text-slate-400">日連続</span>
+              </div>
+            </div>
           </section>
 
+          {/* 対局数（着順積み上げ）＆ 平均順位 / 収支pt */}
           <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-            <h3 className="mb-2 text-xs font-semibold text-slate-300">
-              主要率トレンド（和了率・放銃率・立直率・副露率）
-            </h3>
-            <EChart option={ratesOption} height={280} />
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-300">
+                  対局数（着順内訳）&amp; {overlayMetric === 'avgRank' ? '平均順位' : '収支pt'}
+                </h3>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  積み上げ棒グラフで各期間の対局数と着順内訳を表示します
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg bg-slate-900 p-0.5 ring-1 ring-slate-800">
+                {(
+                  [
+                    { id: 'avgRank', label: '平均順位' },
+                    { id: 'pt', label: '収支pt' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setOverlayMetric(m.id)}
+                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                      overlayMetric === m.id
+                        ? 'bg-slate-800 text-slate-100 shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <EChart option={volumeOption} height={300} />
           </section>
 
+          {/* 時間帯別パフォーマンス（4区分サマリー + 0〜23時） */}
           <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-            <h3 className="mb-2 text-xs font-semibold text-slate-300">
-              打点・効率トレンド（平均打点・平均放銃点・調整打点効率）
-            </h3>
-            <EChart option={scoresOption} height={280} />
+            <div className="mb-3">
+              <h3 className="text-xs font-semibold text-slate-300">
+                時間帯別パフォーマンス（JST 0時〜23時）
+              </h3>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                対局開始時刻ごとの対局数と平均順位。サンプルが少ない時間帯（5戦未満）は点を小さく表示します
+              </p>
+            </div>
+
+            <div className="mb-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+              {timeSlots.map((slot) => {
+                const isBest = slotHighlights.bestKey === slot.key;
+                const isWorst = slotHighlights.worstKey === slot.key;
+                const avgRankColor =
+                  slot.avgRank === null
+                    ? 'text-slate-500'
+                    : slot.avgRank < meta.baseAvgRank
+                      ? 'text-emerald-300'
+                      : slot.avgRank > meta.baseAvgRank
+                        ? 'text-rose-300'
+                        : 'text-slate-200';
+                const ptColor =
+                  slot.totalGradingScore > 0
+                    ? 'text-emerald-400'
+                    : slot.totalGradingScore < 0
+                      ? 'text-rose-400'
+                      : 'text-slate-400';
+
+                return (
+                  <div
+                    key={slot.key}
+                    className={`rounded-lg border bg-slate-900/60 p-3 ${
+                      isBest
+                        ? 'border-emerald-500/40'
+                        : isWorst
+                          ? 'border-rose-500/40'
+                          : 'border-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-medium text-slate-300">{slot.label}</span>
+                      {isBest && (
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          好調
+                        </span>
+                      )}
+                      {isWorst && (
+                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                          注意
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between">
+                      <span className={`text-lg font-bold tabular-nums ${avgRankColor}`}>
+                        {slot.avgRank !== null ? formatDecimal(slot.avgRank, 2) : '—'}
+                      </span>
+                      <span className="text-xs text-slate-400 tabular-nums">
+                        {slot.matchCount}戦
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
+                      <span>
+                        1着 {formatPercent(slot.topRate, 0)} / ラス回避{' '}
+                        {formatPercent(slot.lastAvoidRate, 0)}
+                      </span>
+                    </div>
+                    <div className={`mt-0.5 text-[11px] font-medium tabular-nums ${ptColor}`}>
+                      {slot.matchCount > 0 ? `${formatSignedInteger(slot.totalGradingScore)} pt` : '—'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <EChart option={hourOption} height={260} />
+          </section>
+
+          {/* 曜日別 & 1日の連戦数別 */}
+          <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <h3 className="text-xs font-semibold text-slate-300">曜日別パフォーマンス</h3>
+              <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
+                平日・休日ごとの稼働量と平均順位の傾向
+              </p>
+              <EChart option={weekdayOption} height={260} />
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <h3 className="text-xs font-semibold text-slate-300">1日の連戦数別パフォーマンス</h3>
+              <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
+                同日（JST）の何戦目かで集計。連戦による疲労・集中力低下の傾向を確認できます
+              </p>
+              <EChart option={dailyOrderOption} height={260} />
+            </div>
           </section>
         </>
       )}

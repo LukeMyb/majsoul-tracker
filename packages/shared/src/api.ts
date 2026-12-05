@@ -1,4 +1,5 @@
 import { diffNullable } from './aggregation.js';
+import type { ActivitySummary } from './activity.js';
 import type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
 import type { GameType, ModeId } from './constants.js';
 import type { RankPerformanceSummary } from './rankPerformance.js';
@@ -87,6 +88,8 @@ export interface TrendPoint {
   readonly bucket: string;
   readonly matchCount: number;
   readonly roundCount: number;
+  readonly rankCounts: readonly number[];
+  readonly totalGradingScore: number;
   readonly avgRank: number | null;
   readonly topRate: number | null;
   readonly rentaiRate: number | null;
@@ -107,6 +110,7 @@ export interface TrendsResponse {
   readonly modeIds: readonly ModeId[];
   readonly granularity: TrendGranularity;
   readonly points: readonly TrendPoint[];
+  readonly activity: ActivitySummary;
 }
 
 export interface MatchListItem extends MatchRecord {
