@@ -21,8 +21,10 @@ import { EChart } from './EChart.js';
 
 const parseGranularity = createEnumParser(['day', 'week', 'month'] as const);
 const parseOverlayMetric = createEnumParser(['avgRank', 'pt'] as const);
+const parseOrderMetric = createEnumParser(['lastRate', 'avgRank'] as const);
 
 type OverlayMetric = 'avgRank' | 'pt';
+type OrderMetric = 'lastRate' | 'avgRank';
 
 const MIN_SAMPLE_FOR_INSIGHT = 10;
 const LOW_SAMPLE_THRESHOLD = 5;
@@ -57,6 +59,15 @@ function getRankPalette(playerCount: number): readonly {
   ];
 }
 
+function getRankBadgeClass(rank: number, playerCount: number): string {
+  if (rank === 1) return 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40';
+  if (rank === 2) return 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40';
+  if (rank === 3 && playerCount === 4) {
+    return 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40';
+  }
+  return 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40';
+}
+
 function formatRankBreakdown(rankCounts: readonly number[]): string {
   return rankCounts.map((c, idx) => `${idx + 1}着:${c}`).join(' / ');
 }
@@ -76,10 +87,65 @@ function buildConditionChartOption(params: {
   readonly baseAvgRank: number;
   readonly barColor: string;
   readonly lineColor: string;
+  readonly metric?: OrderMetric;
   readonly rotateLabels?: boolean;
 }): EChartsCoreOption {
-  const { buckets, playerCount, baseAvgRank, barColor, lineColor, rotateLabels = false } = params;
+  const {
+    buckets,
+    playerCount,
+    baseAvgRank,
+    barColor,
+    lineColor,
+    metric = 'avgRank',
+    rotateLabels = false,
+  } = params;
   const labels = buckets.map((b) => b.label);
+
+  const isAvgRank = metric === 'avgRank';
+  const seriesLabel = isAvgRank ? '平均順位' : 'ラス率';
+  const activeLineColor = isAvgRank ? lineColor : '#f43f5e';
+  const baseLastRatePct = Number((100 / playerCount).toFixed(1));
+
+  const lineData = buckets.map((b) => {
+    const rawVal = isAvgRank
+      ? b.avgRank
+      : b.lastRate !== null
+        ? b.lastRate * 100
+        : null;
+    if (rawVal === null) return null;
+    return {
+      value: Number(rawVal.toFixed(isAvgRank ? 3 : 2)),
+      symbolSize: b.matchCount < LOW_SAMPLE_THRESHOLD ? 5 : 8,
+      itemStyle: {
+        color: activeLineColor,
+        opacity: b.matchCount < LOW_SAMPLE_THRESHOLD ? 0.5 : 1,
+      },
+    };
+  });
+
+  const markLineData = isAvgRank
+    ? [
+        {
+          yAxis: baseAvgRank,
+          lineStyle: { color: '#64748b', type: 'dashed' as const },
+          label: {
+            formatter: `基準 ${baseAvgRank.toFixed(2)}`,
+            color: '#94a3b8',
+            fontSize: 10,
+          },
+        },
+      ]
+    : [
+        {
+          yAxis: baseLastRatePct,
+          lineStyle: { color: '#64748b', type: 'dashed' as const },
+          label: {
+            formatter: `均等 ${baseLastRatePct}%`,
+            color: '#94a3b8',
+            fontSize: 10,
+          },
+        },
+      ];
 
   return {
     backgroundColor: 'transparent',
@@ -111,8 +177,8 @@ function buildConditionChartOption(params: {
         return [
           `<div style="font-weight:600;margin-bottom:4px">${b.label}${lowNote}</div>`,
           `<div>対局数: <b>${b.matchCount}戦</b> <span style="color:#94a3b8">(${formatRankBreakdown(b.rankCounts)})</span></div>`,
-          `<div>平均順位: <b>${formatDecimal(b.avgRank, 2)}</b></div>`,
-          `<div>トップ率 / ラス回避率: <b>${formatPercent(b.topRate, 1)}</b> / <b>${formatPercent(b.lastAvoidRate, 1)}</b></div>`,
+          `<div>ラス率 / 平均順位: <b>${formatPercent(b.lastRate, 1)}</b> / <b>${formatDecimal(b.avgRank, 2)}</b></div>`,
+          `<div>トップ率: <b>${formatPercent(b.topRate, 1)}</b></div>`,
           `<div>合計pt: <b style="color:${ptColor}">${formatSignedInteger(b.totalGradingScore)} pt</b></div>`,
         ].join('');
       },
@@ -122,7 +188,7 @@ function buildConditionChartOption(params: {
       right: 12,
       textStyle: { color: '#94a3b8', fontSize: 11 },
     },
-    grid: { left: 46, right: 46, top: 42, bottom: rotateLabels ? 38 : 30 },
+    grid: { left: 48, right: 46, top: 42, bottom: rotateLabels ? 38 : 30 },
     xAxis: {
       type: 'category',
       data: labels,
@@ -135,17 +201,27 @@ function buildConditionChartOption(params: {
       },
     },
     yAxis: [
-      {
-        type: 'value',
-        name: '平均順位',
-        nameGap: 14,
-        nameTextStyle: { color: '#94a3b8', fontSize: 11 },
-        inverse: true,
-        min: 1,
-        max: playerCount,
-        axisLabel: { color: '#94a3b8', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#1e293b' } },
-      },
+      isAvgRank
+        ? {
+            type: 'value',
+            name: '平均順位',
+            nameGap: 14,
+            nameTextStyle: { color: '#94a3b8', fontSize: 11 },
+            inverse: true,
+            min: 1,
+            max: playerCount,
+            axisLabel: { color: '#94a3b8', fontSize: 11 },
+            splitLine: { lineStyle: { color: '#1e293b' } },
+          }
+        : {
+            type: 'value',
+            name: seriesLabel,
+            nameGap: 14,
+            nameTextStyle: { color: '#94a3b8', fontSize: 11 },
+            min: 0,
+            axisLabel: { color: '#94a3b8', fontSize: 11, formatter: '{value}%' },
+            splitLine: { lineStyle: { color: '#1e293b' } },
+          },
       {
         type: 'value',
         name: '対局数',
@@ -167,39 +243,21 @@ function buildConditionChartOption(params: {
         barMaxWidth: 26,
       },
       {
-        name: '平均順位',
+        name: seriesLabel,
         type: 'line',
         yAxisIndex: 0,
-        data: buckets.map((b) =>
-          b.avgRank !== null
-            ? {
-                value: Number(b.avgRank.toFixed(3)),
-                symbolSize: b.matchCount < LOW_SAMPLE_THRESHOLD ? 5 : 8,
-                itemStyle: {
-                  color: lineColor,
-                  opacity: b.matchCount < LOW_SAMPLE_THRESHOLD ? 0.5 : 1,
-                },
-              }
-            : null,
-        ),
+        data: lineData,
         smooth: false,
         connectNulls: false,
-        lineStyle: { width: 2.2, color: lineColor },
-        itemStyle: { color: lineColor },
-        markLine: {
-          symbol: ['none', 'none'],
-          data: [
-            {
-              yAxis: baseAvgRank,
-              lineStyle: { color: '#64748b', type: 'dashed' },
-              label: {
-                formatter: `基準 ${baseAvgRank.toFixed(2)}`,
-                color: '#94a3b8',
-                fontSize: 10,
-              },
-            },
-          ],
-        },
+        lineStyle: { width: 2.2, color: activeLineColor },
+        itemStyle: { color: activeLineColor },
+        markLine:
+          markLineData.length > 0
+            ? {
+                symbol: ['none', 'none'],
+                data: markLineData,
+              }
+            : undefined,
       },
     ],
   };
@@ -224,6 +282,11 @@ export function TrendsView({
     'trends.overlayMetric',
     'avgRank',
     parseOverlayMetric,
+  );
+  const [orderMetric, setOrderMetric] = usePersistedState<OrderMetric>(
+    'trends.orderMetric.v2',
+    'lastRate',
+    parseOrderMetric,
   );
   const [data, setData] = useState<TrendsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -260,10 +323,9 @@ export function TrendsView({
 
   const meta = GAME_TYPE_META[gameType];
 
-  const { volumeOption, hourOption, weekdayOption, dailyOrderOption, slotHighlights } = useMemo<{
+  const { volumeOption, hourOption, dailyOrderOption, slotHighlights } = useMemo<{
     volumeOption: EChartsCoreOption;
     hourOption: EChartsCoreOption;
-    weekdayOption: EChartsCoreOption;
     dailyOrderOption: EChartsCoreOption;
     slotHighlights: { bestKey: string | null; worstKey: string | null };
   }>(() => {
@@ -439,20 +501,13 @@ export function TrendsView({
       rotateLabels: true,
     });
 
-    const weekdayOpt = buildConditionChartOption({
-      buckets: activity?.byWeekday ?? [],
-      playerCount: meta.playerCount,
-      baseAvgRank: meta.baseAvgRank,
-      barColor: 'rgba(16, 185, 129, 0.32)',
-      lineColor: '#10b981',
-    });
-
     const dailyOrderOpt = buildConditionChartOption({
       buckets: activity?.byDailyGameOrder ?? [],
       playerCount: meta.playerCount,
       baseAvgRank: meta.baseAvgRank,
       barColor: 'rgba(167, 139, 250, 0.34)',
       lineColor: '#a78bfa',
+      metric: orderMetric,
     });
 
     // 時間帯ブロック（深夜/朝/昼/夜）の好調・注意ハイライト判定（10戦以上の区分が2つ以上ある場合）
@@ -476,14 +531,15 @@ export function TrendsView({
     return {
       volumeOption: volumeOpt,
       hourOption: hourOpt,
-      weekdayOption: weekdayOpt,
       dailyOrderOption: dailyOrderOpt,
       slotHighlights: { bestKey, worstKey },
     };
-  }, [data, milestones, granularity, overlayMetric, meta.playerCount, meta.baseAvgRank]);
+  }, [data, milestones, granularity, overlayMetric, orderMetric, meta.playerCount, meta.baseAvgRank]);
 
   const summary = data?.activity.summary;
   const timeSlots = data?.activity.byTimeSlot ?? [];
+  const sessionMental = data?.activity.sessionMental;
+  const baseLastRate = 1 / meta.playerCount;
 
   return (
     <div className="space-y-5">
@@ -494,7 +550,7 @@ export function TrendsView({
             稼働・コンディション分析（{meta.label}）
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            対局ペース・着順内訳・時間帯・曜日・連続対局数ごとのパフォーマンスを分析します（時刻はすべて JST）
+            対局ペース・着順内訳・時間帯・セッション継続傾向・連続対局数ごとのパフォーマンスを分析します（時刻はすべて JST）
           </p>
         </div>
         <div className="inline-flex rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
@@ -697,34 +753,217 @@ export function TrendsView({
             <EChart option={hourOption} height={260} />
           </section>
 
-          {/* 曜日別 & 1日の連戦数別 */}
+          {/* セッション・メンタル分析 & 連続対局数別パフォーマンス */}
           <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <h3 className="text-xs font-semibold text-slate-300">曜日別パフォーマンス</h3>
-              <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
-                平日・休日ごとの稼働量と平均順位の傾向
-              </p>
-              <EChart option={weekdayOption} height={260} />
+            {/* 左: セッション・メンタル分析（前戦着順別の継続率＆次戦成績 + 累計収支別） */}
+            <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-300">
+                    セッション・メンタル分析（止めグセ ＆ 続行時成績）
+                  </h3>
+                  <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700 tabular-nums">
+                    セッション判定: {data?.activity.sessionGapMinutes ?? 60}分以内
+                  </span>
+                </div>
+                <p className="mb-3 mt-0.5 text-[11px] text-slate-500">
+                  前戦の着順ごとの続行率と、続行した次戦のラス率・平均順位・収支を表示します
+                </p>
+
+                {/* 前戦着順別テーブル */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-[11px] text-slate-400">
+                        <th className="py-1.5 pr-2 font-medium">前戦</th>
+                        <th className="px-2 py-1.5 font-medium">継続率</th>
+                        <th className="px-2 py-1.5 text-right font-medium">ラス率</th>
+                        <th className="px-2 py-1.5 text-right font-medium">次戦平均</th>
+                        <th className="py-1.5 pl-2 text-right font-medium">合計pt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70 tabular-nums">
+                      {(sessionMental?.byPrevRank ?? []).map((row) => {
+                        const continuePct =
+                          row.continueRate !== null ? Math.round(row.continueRate * 100) : 0;
+                        const avgRankColor =
+                          row.avgRank === null
+                            ? 'text-slate-500'
+                            : row.avgRank < meta.baseAvgRank
+                              ? 'text-emerald-300'
+                              : row.avgRank > meta.baseAvgRank
+                                ? 'text-rose-300'
+                                : 'text-slate-200';
+                        const lastRateColor =
+                          row.lastRate === null
+                            ? 'text-slate-500'
+                            : row.lastRate < baseLastRate
+                              ? 'text-emerald-300'
+                              : row.lastRate > baseLastRate
+                                ? 'text-rose-300'
+                                : 'text-slate-200';
+                        const ptColor =
+                          row.totalGradingScore > 0
+                            ? 'text-emerald-400'
+                            : row.totalGradingScore < 0
+                              ? 'text-rose-400'
+                              : 'text-slate-400';
+
+                        return (
+                          <tr key={row.key}>
+                            <td className="py-2 pr-2">
+                              <span
+                                className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
+                              >
+                                {row.label}
+                              </span>
+                            </td>
+                            <td className="px-2 py-2">
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
+                                  <div
+                                    className="h-full rounded-full bg-sky-400/80"
+                                    style={{ width: `${continuePct}%` }}
+                                  />
+                                </div>
+                                <span className="text-[11px] text-slate-200">
+                                  {formatPercent(row.continueRate, 1)}
+                                </span>
+                                <span className="text-[10px] text-slate-500">
+                                  ({row.continuedCount}/{row.totalOccurrences})
+                                </span>
+                              </div>
+                            </td>
+                            <td className={`px-2 py-2 text-right font-semibold ${lastRateColor}`}>
+                              {formatPercent(row.lastRate, 1)}
+                            </td>
+                            <td className={`px-2 py-2 text-right ${avgRankColor}`}>
+                              {row.avgRank !== null ? formatDecimal(row.avgRank, 2) : '—'}
+                            </td>
+                            <td className={`py-2 pl-2 text-right font-medium ${ptColor}`}>
+                              {row.matchCount > 0
+                                ? `${formatSignedInteger(row.totalGradingScore)}`
+                                : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* セッション累計収支別（勝ち越し中 vs 負け越し中） */}
+              <div className="mt-4 border-t border-slate-800 pt-3">
+                <div className="mb-2 text-[11px] font-medium text-slate-400">
+                  セッション累計収支別の続行成績（直前までのセッション合計pt）
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {(sessionMental?.bySessionBalance ?? []).map((bal) => {
+                    const isPlus = bal.key === 'plus';
+                    const lastRateColor =
+                      bal.lastRate === null
+                        ? 'text-slate-500'
+                        : bal.lastRate < baseLastRate
+                          ? 'text-emerald-300'
+                          : bal.lastRate > baseLastRate
+                            ? 'text-rose-300'
+                            : 'text-slate-200';
+                    const ptColor =
+                      bal.totalGradingScore > 0
+                        ? 'text-emerald-400'
+                        : bal.totalGradingScore < 0
+                          ? 'text-rose-400'
+                          : 'text-slate-400';
+
+                    return (
+                      <div
+                        key={bal.key}
+                        className={`rounded-lg border bg-slate-900/60 p-3 ${
+                          isPlus ? 'border-emerald-500/25' : 'border-rose-500/25'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              isPlus ? 'text-emerald-300' : 'text-rose-300'
+                            }`}
+                          >
+                            {bal.label}
+                          </span>
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            {bal.matchCount}戦
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex items-baseline justify-between">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-[10px] text-slate-400">ラス率</span>
+                            <span className={`text-lg font-bold tabular-nums ${lastRateColor}`}>
+                              {formatPercent(bal.lastRate, 1)}
+                            </span>
+                          </div>
+                          <span className={`text-[11px] font-medium tabular-nums ${ptColor}`}>
+                            {bal.matchCount > 0
+                              ? `${formatSignedInteger(bal.totalGradingScore)} pt`
+                              : '—'}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+                          平均順位 {bal.avgRank !== null ? formatDecimal(bal.avgRank, 2) : '—'} /
+                          トップ率 {formatPercent(bal.topRate, 1)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
+            {/* 右: 連続対局数別パフォーマンス（ラス率 / 平均順位 切替付き） */}
             <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-semibold text-slate-300">連続対局数別パフォーマンス</h3>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
-                    data?.activity.sessionGapMode === 'auto'
-                      ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
-                      : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
-                  }`}
-                >
-                  {data?.activity.sessionGapMode === 'auto' ? '自動閾値' : '既定閾値'}:{' '}
-                  {data?.activity.sessionGapMinutes ?? 60}分以内
-                </span>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold text-slate-300">
+                    連続対局数別パフォーマンス
+                  </h3>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                      data?.activity.sessionGapMode === 'auto'
+                        ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                        : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
+                    }`}
+                  >
+                    {data?.activity.sessionGapMode === 'auto' ? '自動閾値' : '既定閾値'}:{' '}
+                    {data?.activity.sessionGapMinutes ?? 60}分以内
+                  </span>
+                </div>
+                <div className="inline-flex rounded-lg bg-slate-900 p-0.5 ring-1 ring-slate-800">
+                  {(
+                    [
+                      { id: 'lastRate', label: 'ラス率' },
+                      { id: 'avgRank', label: '平均順位' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setOrderMetric(m.id)}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                        orderMetric === m.id
+                          ? 'bg-slate-800 text-slate-100 shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
-                選択期間の対局間隔分布（4時間以内の75%点）から決定した {data?.activity.sessionGapMinutes ?? 60} 分以内を連戦として集計（日付跨ぎも継続）。期間を切り替えると当時の打ち方に合わせて閾値も自動調整されます
+                選択期間の対局間隔分布（4時間以内の75%点）から決定した{' '}
+                {data?.activity.sessionGapMinutes ?? 60} 分以内を連戦として集計（日付跨ぎも継続）
               </p>
-              <EChart option={dailyOrderOption} height={260} />
+              <EChart option={dailyOrderOption} height={280} />
             </div>
           </section>
         </>

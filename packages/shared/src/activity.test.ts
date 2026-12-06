@@ -132,6 +132,51 @@ describe('aggregateActivity', () => {
     expect(res.byDailyGameOrder[0]!.matchCount).toBe(1);
     expect(res.byDailyGameOrder[1]!.matchCount).toBe(1);
   });
+
+  it('computes post-rank continueRate, bustRate, lastRate, and session balance performance', () => {
+    const matches: MatchRecord[] = [
+      // Session 1: 1着(+100) -> 3着(飛び, -120) -> 1着(+100)
+      { ...makeMatch('a1', '2026-05-04', 20, 1, 100, { gameType: 'pl3', minute: 0 }), score: 45000 },
+      { ...makeMatch('a2', '2026-05-04', 20, 3, -120, { gameType: 'pl3', minute: 30 }), score: -2000 },
+      { ...makeMatch('a3', '2026-05-04', 21, 1, 100, { gameType: 'pl3', minute: 0 }), score: 42000 },
+      // Session 2 (翌日で別セッション): 1着(+80) -> 終了
+      { ...makeMatch('b1', '2026-05-05', 20, 1, 80, { gameType: 'pl3', minute: 0 }), score: 40000 },
+    ];
+
+    const res = aggregateActivity('pl3', matches, { sessionGapMinutes: 60 });
+
+    // 前戦1着: a1(続行->a2) と a3(非続行->b1) の計2回（末尾b1は除外） -> 継続率 50%
+    const after1 = res.sessionMental.byPrevRank[0]!;
+    expect(after1.prevRank).toBe(1);
+    expect(after1.totalOccurrences).toBe(2);
+    expect(after1.continuedCount).toBe(1);
+    expect(after1.continueRate).toBeCloseTo(0.5);
+    expect(after1.avgRank).toBeCloseTo(3);
+    expect(after1.lastRate).toBeCloseTo(1);
+    expect(after1.bustRate).toBeCloseTo(1);
+
+    // 前戦3着: a2(続行->a3) の1回 -> 継続率 100%, 次戦は1着・飛び0
+    const after3 = res.sessionMental.byPrevRank[2]!;
+    expect(after3.totalOccurrences).toBe(1);
+    expect(after3.continuedCount).toBe(1);
+    expect(after3.continueRate).toBeCloseTo(1);
+    expect(after3.avgRank).toBeCloseTo(1);
+    expect(after3.bustRate).toBeCloseTo(0);
+
+    // セッション累計収支別:
+    // a2開始前の累計pt = +100 -> plusバケットにa2(3着, 飛び)が入る
+    // a3開始前の累計pt = +100 - 120 = -20 -> minusバケットにa3(1着)が入る
+    const plus = res.sessionMental.bySessionBalance[0]!;
+    const minus = res.sessionMental.bySessionBalance[1]!;
+    expect(plus.key).toBe('plus');
+    expect(plus.matchCount).toBe(1);
+    expect(plus.lastRate).toBeCloseTo(1);
+    expect(plus.bustRate).toBeCloseTo(1);
+    expect(minus.key).toBe('minus');
+    expect(minus.matchCount).toBe(1);
+    expect(minus.avgRank).toBeCloseTo(1);
+    expect(minus.bustRate).toBeCloseTo(0);
+  });
 });
 
 describe('estimateSessionGap', () => {

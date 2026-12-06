@@ -42,8 +42,10 @@ export type {
   ActivityKpiSummary,
   ActivitySummary,
   AggregateActivityOptions,
+  PostRankBucket,
   SessionGapMode,
   SessionGapResolution,
+  SessionMentalSummary,
 } from './activity.js';
 
 export {

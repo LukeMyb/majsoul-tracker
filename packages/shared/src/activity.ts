@@ -10,9 +10,29 @@ export interface ActivityBucket {
   readonly rankCounts: readonly number[];
   readonly avgRank: number | null;
   readonly topRate: number | null;
+  readonly lastRate: number | null;
   readonly lastAvoidRate: number | null;
+  readonly bustCount: number;
+  readonly bustRate: number | null;
   readonly totalGradingScore: number;
   readonly avgGradingScore: number | null;
+}
+
+export interface PostRankBucket extends ActivityBucket {
+  readonly prevRank: number;
+  /** 前戦がこの着順だった回数（データ末尾の1戦は次戦有無不明のため除外） */
+  readonly totalOccurrences: number;
+  /** セッション内で次戦を続行した回数（= matchCount） */
+  readonly continuedCount: number;
+  /** 継続率（continuedCount / totalOccurrences） */
+  readonly continueRate: number | null;
+}
+
+export interface SessionMentalSummary {
+  /** 前戦着順別の継続率＆次戦成績 */
+  readonly byPrevRank: readonly PostRankBucket[];
+  /** セッション累計収支（勝ち越し中 / 負け越し中）別の続行時成績 */
+  readonly bySessionBalance: readonly ActivityBucket[];
 }
 
 export interface ActivityKpiSummary {
@@ -52,6 +72,8 @@ export interface ActivitySummary {
   readonly byTimeSlot: readonly ActivityBucket[];
   /** セッション内の連続対局数別（1戦目〜5戦目・6戦目+） */
   readonly byDailyGameOrder: readonly ActivityBucket[];
+  /** セッション・メンタル分析（前戦着順別＆累計収支別の続行成績） */
+  readonly sessionMental: SessionMentalSummary;
 }
 
 export interface AggregateActivityOptions {
@@ -102,6 +124,7 @@ interface MutableBucket {
   matchCount: number;
   rankSum: number;
   readonly rankCounts: number[];
+  bustCount: number;
   totalGradingScore: number;
 }
 
@@ -112,6 +135,7 @@ function createMutableBucket(key: string, label: string, playerCount: number): M
     matchCount: 0,
     rankSum: 0,
     rankCounts: Array.from({ length: playerCount }, () => 0),
+    bustCount: 0,
     totalGradingScore: 0,
   };
 }
@@ -120,6 +144,9 @@ function addMatchToBucket(bucket: MutableBucket, match: MatchRecord, playerCount
   bucket.matchCount += 1;
   bucket.rankSum += match.rank;
   bucket.totalGradingScore += match.gradingScore;
+  if (match.score < 0) {
+    bucket.bustCount += 1;
+  }
   if (match.rank >= 1 && match.rank <= playerCount) {
     bucket.rankCounts[match.rank - 1] = (bucket.rankCounts[match.rank - 1] ?? 0) + 1;
   }
@@ -135,7 +162,10 @@ function finalizeBucket(bucket: MutableBucket, playerCount: number): ActivityBuc
       rankCounts: bucket.rankCounts,
       avgRank: null,
       topRate: null,
+      lastRate: null,
       lastAvoidRate: null,
+      bustCount: 0,
+      bustRate: null,
       totalGradingScore: 0,
       avgGradingScore: null,
     };
@@ -149,7 +179,10 @@ function finalizeBucket(bucket: MutableBucket, playerCount: number): ActivityBuc
     rankCounts: bucket.rankCounts,
     avgRank: bucket.rankSum / n,
     topRate: topCount / n,
+    lastRate: lastCount / n,
     lastAvoidRate: (n - lastCount) / n,
+    bustCount: bucket.bustCount,
+    bustRate: bucket.bustCount / n,
     totalGradingScore: bucket.totalGradingScore,
     avgGradingScore: bucket.totalGradingScore / n,
   };
@@ -302,9 +335,19 @@ export function aggregateActivity(
     createMutableBucket(s.key, s.label, playerCount),
   );
 
+  const prevRankBuckets = Array.from({ length: playerCount }, (_, idx) =>
+    createMutableBucket(`prev_${idx + 1}`, `${idx + 1}着後`, playerCount),
+  );
+  const prevRankOccurrences = Array.from({ length: playerCount }, () => 0);
+
+  const sessionPlusBucket = createMutableBucket('plus', '勝ち越し中の続行 (+pt)', playerCount);
+  const sessionMinusBucket = createMutableBucket('minus', '負け越し中の続行 (-pt)', playerCount);
+
   const dailyMatchCounts = new Map<string, number>();
   let prevEndMs: number | null = null;
+  let prevRank: number | null = null;
   let sessionOrder = 0;
+  let sessionPt = 0;
 
   for (const m of sortedMatches) {
     const jst = getJstDateParts(m.startTime);
@@ -326,12 +369,29 @@ export function aggregateActivity(
     // 連続対局数（前局終了から sessionGapMinutes 分以内なら連戦継続、日付跨ぎも継続）
     const startMs = toUnixMs(m.startTime);
     const endMs = Math.max(startMs, toUnixMs(m.endTime));
-    if (prevEndMs !== null && startMs - prevEndMs <= sessionGapMs) {
+    const isContinued = prevEndMs !== null && startMs - prevEndMs <= sessionGapMs;
+
+    if (prevRank !== null && prevRank >= 1 && prevRank <= playerCount) {
+      prevRankOccurrences[prevRank - 1] = (prevRankOccurrences[prevRank - 1] ?? 0) + 1;
+      if (isContinued) {
+        addMatchToBucket(prevRankBuckets[prevRank - 1]!, m, playerCount);
+      }
+    }
+
+    if (isContinued) {
+      if (sessionPt > 0) {
+        addMatchToBucket(sessionPlusBucket, m, playerCount);
+      } else if (sessionPt < 0) {
+        addMatchToBucket(sessionMinusBucket, m, playerCount);
+      }
       sessionOrder += 1;
+      sessionPt += m.gradingScore;
     } else {
       sessionOrder = 1;
+      sessionPt = m.gradingScore;
     }
     prevEndMs = endMs;
+    prevRank = m.rank;
 
     const orderBucketIdx =
       sessionOrder <= DAILY_ORDER_MAX_SINGLE ? sessionOrder - 1 : DAILY_ORDER_MAX_SINGLE;
@@ -367,5 +427,23 @@ export function aggregateActivity(
     byHour: hourBuckets.map((b) => finalizeBucket(b, playerCount)),
     byTimeSlot: timeSlotBuckets.map((b) => finalizeBucket(b, playerCount)),
     byDailyGameOrder: dailyOrderBuckets.map((b) => finalizeBucket(b, playerCount)),
+    sessionMental: {
+      byPrevRank: prevRankBuckets.map((b, idx) => {
+        const finalized = finalizeBucket(b, playerCount);
+        const totalOccurrences = prevRankOccurrences[idx] ?? 0;
+        const continuedCount = finalized.matchCount;
+        return {
+          ...finalized,
+          prevRank: idx + 1,
+          totalOccurrences,
+          continuedCount,
+          continueRate: totalOccurrences > 0 ? continuedCount / totalOccurrences : null,
+        };
+      }),
+      bySessionBalance: [
+        finalizeBucket(sessionPlusBucket, playerCount),
+        finalizeBucket(sessionMinusBucket, playerCount),
+      ],
+    },
   };
 }
