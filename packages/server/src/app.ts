@@ -14,6 +14,7 @@ import {
   computeExtendedDiff,
   computeLuckSkillSnapshot,
   daysAgoJst,
+  detectStyleShifts,
   extractPlayerLevel,
   formatLevelLabel,
   getLevelPtSpec,
@@ -42,6 +43,8 @@ import type {
   PlayerExtendedStats,
   PlayerLevel,
   PlayersResponse,
+  StyleShiftDailyInput,
+  StyleShiftsResponse,
   SyncRunResponse,
   SyncStatusResponse,
   TrendGranularity,
@@ -1166,6 +1169,83 @@ export function createApp(deps: ServerDependencies): Hono {
       neutralThreshold: NEUTRAL_SCORE_THRESHOLD,
       summary,
       points,
+    };
+    return c.json(response);
+  });
+
+  app.get('/api/style-shifts', (c) => {
+    const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
+    if (!pid.ok) return c.json({ error: pid.error }, pid.status);
+
+    const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
+    if (!gt.ok) return c.json({ error: gt.error }, 400);
+
+    const from = parseDateParam(c.req.query('from'), 'from');
+    if (!from.ok) return c.json({ error: from.error }, 400);
+    const to = parseDateParam(c.req.query('to'), 'to');
+    if (!to.ok) return c.json({ error: to.error }, 400);
+    const recent = parseIntRangeParam(c.req.query('recent'), 'recent', 1);
+    if (!recent.ok) return c.json({ error: recent.error }, 400);
+    const skip = parseIntRangeParam(c.req.query('skip'), 'skip', 0);
+    if (!skip.ok) return c.json({ error: skip.error }, 400);
+
+    const modes = parseModesParam(c.req.query('modes'), gt.value);
+    if (!modes.ok) return c.json({ error: modes.error }, 400);
+
+    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
+      resolvePeriodData(repo, {
+        gameType: gt.value,
+        from: from.value,
+        to: to.value,
+        recent: recent.value,
+        skip: skip.value,
+        modeIds: modes.value,
+      }),
+    );
+
+    const dayMap = new Map<
+      string,
+      { matchCount: number; extendedStatsList: PlayerExtendedStats[] }
+    >();
+
+    for (const m of resolved.ascMatches) {
+      let entry = dayMap.get(m.dateJst);
+      if (!entry) {
+        entry = { matchCount: 0, extendedStatsList: [] };
+        dayMap.set(m.dateJst, entry);
+      }
+      entry.matchCount += 1;
+    }
+
+    for (let i = 0; i < resolved.dailyStats.length; i += 1) {
+      const d = resolved.dailyStats[i]!;
+      const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
+      let entry = dayMap.get(d.dateJst);
+      if (!entry) {
+        entry = { matchCount: 0, extendedStatsList: [] };
+        dayMap.set(d.dateJst, entry);
+      }
+      entry.extendedStatsList.push(extStat);
+    }
+
+    const dailyInputs: StyleShiftDailyInput[] = [...dayMap.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateJst, entry]) => ({
+        dateJst,
+        matchCount: entry.matchCount,
+        extendedStatsList: entry.extendedStatsList,
+      }));
+
+    const detected = detectStyleShifts(gt.value, dailyInputs);
+    const response: StyleShiftsResponse = {
+      gameType: gt.value,
+      from: resolved.resolvedFrom,
+      to: resolved.resolvedTo,
+      modeIds: modes.value,
+      totalMatches: detected.totalMatches,
+      totalRounds: detected.totalRounds,
+      sufficientData: detected.sufficientData,
+      suggestions: detected.suggestions,
     };
     return c.json(response);
   });

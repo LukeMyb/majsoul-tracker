@@ -4,6 +4,7 @@ import type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './a
 import type { GameType, ModeId } from './constants.js';
 import type { RankPerformanceSummary } from './rankPerformance.js';
 import type { MatchRecord, Milestone, SyncLog } from './schemas.js';
+import type { StyleShiftSuggestion } from './styleShift.js';
 
 export type TrendGranularity = 'day' | 'week' | 'month';
 
@@ -223,6 +224,17 @@ export interface CollectorJobSnapshot {
 export interface CurrentJobResponse {
   readonly active: CollectorJobSnapshot | null;
   readonly lastFinished: CollectorJobSnapshot | null;
+}
+
+export interface StyleShiftsResponse {
+  readonly gameType: GameType;
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly modeIds: readonly ModeId[];
+  readonly totalMatches: number;
+  readonly totalRounds: number;
+  readonly sufficientData: boolean;
+  readonly suggestions: readonly StyleShiftSuggestion[];
 }
 
 export function buildPaifuUrl(uuid: string): string {

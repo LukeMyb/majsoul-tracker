@@ -1,5 +1,16 @@
 import { useCallback, useMemo, useState } from 'react';
-import { CalendarRange, ChevronLeft, ChevronRight, ExternalLink, RotateCcw, X } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  CalendarRange,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Flag,
+  RotateCcw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
 import { formatLevelLabel, GAME_TYPE_META, getModeDefinition } from '@majsoul-tracker/shared';
 import type {
@@ -8,6 +19,8 @@ import type {
   MatchesResponse,
   Milestone,
   OverviewResponse,
+  StyleShiftsResponse,
+  StyleShiftSuggestion,
 } from '@majsoul-tracker/shared';
 import {
   formatDecimal,
@@ -35,6 +48,7 @@ interface DashboardViewProps {
   readonly gameType: GameType;
   readonly overview: OverviewResponse | null;
   readonly matches: MatchesResponse | null;
+  readonly styleShifts?: StyleShiftsResponse | null;
   readonly milestones: readonly Milestone[];
   readonly currentRank?: CurrentRankStatus | null;
   readonly loading: boolean;
@@ -46,6 +60,8 @@ interface DashboardViewProps {
   readonly isRangeFiltered?: boolean;
   readonly onApplyDateRange?: (from: string, to: string) => void;
   readonly onApplyMatchCountRange?: (recent: number | null, skip: number) => void;
+  readonly onCompareStyleShift?: (suggestion: StyleShiftSuggestion) => void;
+  readonly onCreateMilestoneFromStyleShift?: (suggestion: StyleShiftSuggestion) => Promise<void>;
 }
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
@@ -227,6 +243,7 @@ export function DashboardView({
   gameType,
   overview,
   matches,
+  styleShifts = null,
   milestones,
   currentRank = null,
   loading,
@@ -238,6 +255,8 @@ export function DashboardView({
   isRangeFiltered = false,
   onApplyDateRange,
   onApplyMatchCountRange,
+  onCompareStyleShift,
+  onCreateMilestoneFromStyleShift,
 }: DashboardViewProps) {
   const [maWindow, setMaWindow] = usePersistedState<MaWindow>(
     'dashboard.maWindow',
@@ -259,6 +278,14 @@ export function DashboardView({
     true,
     parseBoolean,
   );
+  const [showStyleShifts, setShowStyleShifts] = usePersistedState<boolean>(
+    'dashboard.showStyleShifts',
+    true,
+    parseBoolean,
+  );
+  const [savingShiftId, setSavingShiftId] = useState<string | null>(null);
+  const [savedShiftIds, setSavedShiftIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [shiftSaveError, setShiftSaveError] = useState<string | null>(null);
   const [brushSelection, setBrushSelection] = useState<{
     readonly range: BrushIndexRange;
     readonly seriesRef: MatchesResponse['series'] | undefined;
@@ -407,6 +434,37 @@ export function DashboardView({
     return events;
   }, [matches]);
 
+  const styleShiftSuggestions = useMemo(
+    () => styleShifts?.suggestions ?? [],
+    [styleShifts],
+  );
+
+  const milestoneDateSet = useMemo(
+    () => new Set(milestones.map((m) => m.dateJst)),
+    [milestones],
+  );
+
+  const handleRegisterStyleShiftMilestone = useCallback(
+    async (suggestion: StyleShiftSuggestion) => {
+      if (!onCreateMilestoneFromStyleShift) return;
+      setSavingShiftId(suggestion.id);
+      setShiftSaveError(null);
+      try {
+        await onCreateMilestoneFromStyleShift(suggestion);
+        setSavedShiftIds((prev) => {
+          const next = new Set(prev);
+          next.add(suggestion.id);
+          return next;
+        });
+      } catch (err: unknown) {
+        setShiftSaveError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSavingShiftId(null);
+      }
+    },
+    [onCreateMilestoneFromStyleShift],
+  );
+
   const { pieces: rankColorPieces, presentTiers: presentRankTiers } = useMemo(
     () => buildRankColorPieces(matches?.series ?? []),
     [matches],
@@ -513,6 +571,108 @@ export function DashboardView({
           };
         })
       : [];
+
+    const styleShiftEventByIdx = new Map<number, StyleShiftSuggestion>();
+    const styleShiftLines = showStyleShifts
+      ? styleShiftSuggestions
+          .filter((s) => s.kind === 'shift')
+          .map((s) => {
+            const idx = series.findIndex((p) => p.dateJst >= s.dateJst);
+            if (idx === -1) return null;
+            styleShiftEventByIdx.set(idx, s);
+            return {
+              xAxis: idx,
+              name: `${s.dateJst} 打ち方変化: ${s.headline}`,
+              label: {
+                show: false,
+                position: 'insideStartTop' as const,
+                rotate: 0,
+                offset: [0, 18],
+                formatter: `変化 ${s.dateJst.slice(5)} (${s.headline})`,
+                color: '#cffafe',
+                backgroundColor: 'rgba(8, 51, 68, 0.94)',
+                borderColor: 'rgba(34, 211, 238, 0.7)',
+                borderWidth: 1,
+                padding: [2, 6],
+                borderRadius: 3,
+                fontSize: 10,
+              },
+              lineStyle: {
+                color: s.confidence === 'high' ? 'rgba(34, 211, 238, 0.85)' : 'rgba(34, 211, 238, 0.55)',
+                type: 'dotted' as const,
+                width: s.confidence === 'high' ? 2 : 1.5,
+              },
+              emphasis: {
+                label: { show: true },
+                lineStyle: { color: '#67e8f9', width: 2.5 },
+              },
+            };
+          })
+          .filter((v): v is NonNullable<typeof v> => v !== null)
+      : [];
+
+    const styleAnomalyRanges: Array<{
+      readonly startIdx: number;
+      readonly endIdx: number;
+      readonly suggestion: StyleShiftSuggestion;
+    }> = [];
+    if (showStyleShifts) {
+      for (const s of styleShiftSuggestions) {
+        if (s.kind !== 'anomaly' || !s.endDateJst) continue;
+        const startIdx = series.findIndex((p) => p.dateJst >= s.dateJst);
+        if (startIdx === -1) continue;
+        let endIdx = -1;
+        for (let i = series.length - 1; i >= startIdx; i -= 1) {
+          if (series[i]!.dateJst <= s.endDateJst) {
+            endIdx = i;
+            break;
+          }
+        }
+        if (endIdx < startIdx) continue;
+        styleAnomalyRanges.push({ startIdx, endIdx, suggestion: s });
+      }
+    }
+
+    const styleAnomalyAreas = styleAnomalyRanges.map((r) => [
+      {
+        xAxis: r.startIdx,
+        name: `一時的変化: ${r.suggestion.headline}`,
+        itemStyle: {
+          color:
+            r.suggestion.confidence === 'high'
+              ? 'rgba(20, 184, 166, 0.14)'
+              : 'rgba(20, 184, 166, 0.09)',
+          borderColor: 'rgba(45, 212, 191, 0.35)',
+          borderWidth: 1,
+          borderType: 'dashed' as const,
+        },
+        label: {
+          show: false,
+        },
+      },
+      {
+        xAxis: r.endIdx,
+      },
+    ]);
+
+    const formatStyleShiftTooltipLines = (idx: number): string[] => {
+      if (!showStyleShifts) return [];
+      const extra: string[] = [];
+      const shiftEv = styleShiftEventByIdx.get(idx);
+      if (shiftEv) {
+        extra.push(
+          `<div style="margin-top:4px;color:#67e8f9;font-weight:600;">打ち方変化候補: ${shiftEv.headline}</div>`,
+        );
+      }
+      for (const r of styleAnomalyRanges) {
+        if (idx >= r.startIdx && idx <= r.endIdx) {
+          extra.push(
+            `<div style="margin-top:4px;color:#5eead4;font-weight:600;">一時的変化期間 (${r.suggestion.dateJst}〜${r.suggestion.endDateJst}): ${r.suggestion.headline}</div>`,
+          );
+        }
+      }
+      return extra;
+    };
 
     if (chartMode === 'pt' || chartMode === 'rankProgress') {
       const isRankProgress = chartMode === 'rankProgress';
@@ -663,6 +823,7 @@ export function DashboardView({
                 `<div style="margin-top:4px;color:#c7d2fe;font-weight:600;">期間ブランク: ${dateGapEvent.fromDateJst} → ${dateGapEvent.toDateJst} (${dateGapEvent.gapLabel} / ${dateGapEvent.gapDays}日)</div>`,
               );
             }
+            lines.push(...formatStyleShiftTooltipLines(idx));
             return lines.join('');
           },
         },
@@ -734,9 +895,18 @@ export function DashboardView({
                     ]),
                 ...rankMilestoneLines,
                 ...dateGapLines,
+                ...styleShiftLines,
                 ...milestoneLines,
               ],
             },
+            ...(styleAnomalyAreas.length > 0
+              ? {
+                  markArea: {
+                    silent: true,
+                    data: styleAnomalyAreas,
+                  },
+                }
+              : {}),
           },
         ],
       };
@@ -778,6 +948,7 @@ export function DashboardView({
               `<div style="color:#94a3b8;"><span style="display:inline-block;width:10px;border-top:1.5px dashed rgba(148,163,184,0.7);margin-right:6px;vertical-align:middle;"></span>${maLabel}: <strong style="color:#cbd5e1;">${maVal.toFixed(3)}</strong></div>`,
             );
           }
+          lines.push(...formatStyleShiftTooltipLines(idx));
           return lines.join('');
         },
       },
@@ -825,9 +996,18 @@ export function DashboardView({
                 },
               },
               ...dateGapLines,
+              ...styleShiftLines,
               ...milestoneLines,
             ],
           },
+          ...(styleAnomalyAreas.length > 0
+            ? {
+                markArea: {
+                  silent: true,
+                  data: styleAnomalyAreas,
+                },
+              }
+            : {}),
         },
         {
           name: '対局順位',
@@ -865,6 +1045,8 @@ export function DashboardView({
     rankColorPieces,
     showRankMilestones,
     showDateMilestones,
+    showStyleShifts,
+    styleShiftSuggestions,
     maWindow,
     chartMode,
     canBrushSelect,
@@ -1512,6 +1694,19 @@ export function DashboardView({
               >
                 日付マイルストーン ({dateGapMilestones.length})
               </button>
+              <button
+                type="button"
+                onClick={() => setShowStyleShifts((v) => !v)}
+                title="副露率・立直率・非立直放銃率などから推測した打ち方の変化点・一時的変化期間の表示を切り替えます"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  showStyleShifts
+                    ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                打ち方変化サジェスト ({styleShiftSuggestions.length})
+              </button>
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
@@ -1565,6 +1760,19 @@ export function DashboardView({
                 }`}
               >
                 段位マイルストーン ({rankMilestones.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowStyleShifts((v) => !v)}
+                title="副露率・立直率・非立直放銃率などから推測した打ち方の変化点・一時的変化期間の表示を切り替えます"
+                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  showStyleShifts
+                    ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+                    : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Sparkles className="h-3 w-3" />
+                打ち方変化サジェスト ({styleShiftSuggestions.length})
               </button>
             </div>
           )}
@@ -1696,6 +1904,191 @@ export function DashboardView({
             brushResetKey={brushResetKey}
             onBrushRangeChange={handleBrushRangeChange}
           />
+        )}
+
+        {showStyleShifts && styleShifts && (
+          <div className="mt-3 rounded-lg border border-cyan-500/25 bg-[#0d1117]/90 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>打ち方変化サジェスト</span>
+                <span className="font-normal text-slate-400">
+                  （副露率・立直率・非立直放銃率などの統計的変化から推測）
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStyleShifts(false)}
+                data-export-ignore
+                className="text-[11px] text-slate-400 transition hover:text-slate-200"
+              >
+                非表示にする
+              </button>
+            </div>
+
+            {shiftSaveError && (
+              <p className="mt-2 text-xs text-rose-300">マイルストーン登録エラー: {shiftSaveError}</p>
+            )}
+
+            {!styleShifts.sufficientData ? (
+              <p className="mt-2 text-xs text-slate-400">
+                打ち方変化の推測には約500局以上のデータが必要です（現在{' '}
+                <span className="tabular-nums text-slate-300">
+                  {formatInteger(styleShifts.totalRounds)}
+                </span>{' '}
+                局 /{' '}
+                <span className="tabular-nums text-slate-300">
+                  {formatInteger(styleShifts.totalMatches)}
+                </span>{' '}
+                戦）。
+              </p>
+            ) : styleShiftSuggestions.length === 0 ? (
+              <p className="mt-2 text-xs text-slate-400">
+                対象期間内で統計的に顕著な打ち方の変化は検出されませんでした（
+                <span className="tabular-nums text-slate-300">
+                  {formatInteger(styleShifts.totalMatches)}
+                </span>{' '}
+                戦 /{' '}
+                <span className="tabular-nums text-slate-300">
+                  {formatInteger(styleShifts.totalRounds)}
+                </span>{' '}
+                局）。
+              </p>
+            ) : (
+              <div className="mt-2.5 grid grid-cols-1 gap-2 lg:grid-cols-2">
+                {styleShiftSuggestions.map((s) => {
+                  const isShift = s.kind === 'shift';
+                  const isSaved = savedShiftIds.has(s.id) || milestoneDateSet.has(s.dateJst);
+                  const isSaving = savingShiftId === s.id;
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex flex-col justify-between gap-2 rounded-lg border border-slate-800 bg-[#161b22]/85 p-2.5 text-xs"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                isShift
+                                  ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
+                                  : 'bg-teal-500/20 text-teal-300 ring-1 ring-teal-500/40'
+                              }`}
+                            >
+                              {isShift ? '打ち方変化' : '一時的変化'}
+                            </span>
+                            <span className="font-semibold text-slate-100 tabular-nums">
+                              {isShift
+                                ? `${s.dateJst} 〜`
+                                : `${s.dateJst} 〜 ${s.endDateJst ?? s.dateJst}`}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                s.confidence === 'high'
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              信頼度: {s.confidence === 'high' ? '高' : '中'}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            {isShift
+                              ? `前 ${formatInteger(s.beforeMatches)}戦 → 後 ${formatInteger(s.afterMatches)}戦`
+                              : `対象 ${formatInteger(s.afterMatches)}戦 (${formatInteger(s.afterRounds)}局)`}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {s.metrics.slice(0, 3).map((m) => {
+                            const diffPct = `${m.diff >= 0 ? '+' : ''}${(m.diff * 100).toFixed(1)}%`;
+                            return (
+                              <span
+                                key={m.key}
+                                className="inline-flex items-center gap-1 rounded border border-slate-700/80 bg-slate-900/90 px-2 py-0.5 text-[11px] tabular-nums"
+                                title={`Z=${m.zScore.toFixed(2)}`}
+                              >
+                                <span className="text-slate-300">{m.label}</span>
+                                <span className="text-slate-400">
+                                  {(m.before * 100).toFixed(1)}%→{(m.after * 100).toFixed(1)}%
+                                </span>
+                                <span
+                                  className={
+                                    m.diff >= 0
+                                      ? 'font-semibold text-cyan-300'
+                                      : 'font-semibold text-amber-300'
+                                  }
+                                >
+                                  ({diffPct})
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+
+                        {s.startingShantenNote && s.startingShantenDiff !== null && (
+                          <p className="text-[11px] text-amber-300/90 tabular-nums">
+                            ※ 配牌差（平均起手向聴 {s.startingShantenDiff >= 0 ? '+' : ''}
+                            {s.startingShantenDiff.toFixed(2)}）の影響が含まれる可能性があります
+                          </p>
+                        )}
+                      </div>
+
+                      <div
+                        data-export-ignore
+                        className="flex flex-wrap items-center gap-1.5 border-t border-slate-800/80 pt-2"
+                      >
+                        {onCompareStyleShift && (
+                          <button
+                            type="button"
+                            onClick={() => onCompareStyleShift(s)}
+                            className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[11px] font-medium text-cyan-200 transition hover:bg-cyan-500/25"
+                          >
+                            <ArrowLeftRight className="h-3 w-3" />
+                            {isShift ? '前後を比較' : '通常期と比較'}
+                          </button>
+                        )}
+                        {!isShift && onApplyDateRange && (
+                          <button
+                            type="button"
+                            onClick={() => onApplyDateRange(s.afterFrom, s.afterTo)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+                          >
+                            <CalendarRange className="h-3 w-3" />
+                            この期間で絞り込む
+                          </button>
+                        )}
+                        {onCreateMilestoneFromStyleShift && (
+                          <button
+                            type="button"
+                            disabled={isSaving || isSaved}
+                            onClick={() => void handleRegisterStyleShiftMilestone(s)}
+                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                              isSaved
+                                ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                                : 'border border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 disabled:opacity-50'
+                            }`}
+                          >
+                            {isSaved ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                マイルストーン登録済
+                              </>
+                            ) : (
+                              <>
+                                <Flag className="h-3 w-3" />
+                                {isSaving ? '登録中...' : 'マイルストーン登録'}
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </section>
 

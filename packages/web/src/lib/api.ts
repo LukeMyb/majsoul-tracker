@@ -14,6 +14,7 @@ import type {
   OverviewResponse,
   PlayersResponse,
   PlayerSummary,
+  StyleShiftsResponse,
   SyncRunResponse,
   SyncStatusResponse,
   TrendGranularity,
@@ -184,6 +185,27 @@ export function fetchLuckSkill(params: {
     baseline: params.baseline,
   });
   return requestJson<LuckSkillResponse>(`/api/luck-skill${qs}`);
+}
+
+export function fetchStyleShifts(params: {
+  playerId?: number | null;
+  gameType: GameType;
+  from?: string;
+  to?: string;
+  recent?: number | null;
+  skip?: number | null;
+  modeIds?: readonly ModeId[];
+}): Promise<StyleShiftsResponse> {
+  const qs = buildSearchParams({
+    playerId: params.playerId ?? undefined,
+    gameType: params.gameType,
+    from: params.recent ? undefined : params.from,
+    to: params.recent ? undefined : params.to,
+    recent: params.recent ?? undefined,
+    skip: params.recent && params.skip && params.skip > 0 ? params.skip : undefined,
+    modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
+  });
+  return requestJson<StyleShiftsResponse>(`/api/style-shifts${qs}`);
 }
 
 export function fetchMatches(params: {

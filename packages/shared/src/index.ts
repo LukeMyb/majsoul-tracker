@@ -107,6 +107,7 @@ export type {
   OverviewResponse,
   PlayersResponse,
   PlayerSummary,
+  StyleShiftsResponse,
   SyncRunItemResult,
   SyncRunResponse,
   SyncStatusResponse,
@@ -138,3 +139,14 @@ export type {
   LuckSkillTrendPoint,
   MetricContribution,
 } from './luckSkill.js';
+
+export { detectStyleShifts } from './styleShift.js';
+export type {
+  StyleMetricKey,
+  StyleShiftConfidence,
+  StyleShiftDailyInput,
+  StyleShiftDetectionResult,
+  StyleShiftKind,
+  StyleShiftMetricChange,
+  StyleShiftSuggestion,
+} from './styleShift.js';

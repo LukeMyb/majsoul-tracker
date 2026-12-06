@@ -9,16 +9,20 @@ import type {
   ModeId,
   OverviewResponse,
   PlayerSummary,
+  StyleShiftsResponse,
+  StyleShiftSuggestion,
   SyncStatusResponse,
 } from '@majsoul-tracker/shared';
 import {
   cancelCurrentJob,
+  createMilestone,
   fetchConfig,
   fetchCurrentJob,
   fetchMatches,
   fetchMilestones,
   fetchOverview,
   fetchPlayers,
+  fetchStyleShifts,
   fetchSyncStatus,
   runManualSync,
 } from './lib/api.js';
@@ -237,6 +241,8 @@ export default function App() {
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [matches, setMatches] = useState<MatchesResponse | null>(null);
+  const [styleShifts, setStyleShifts] = useState<StyleShiftsResponse | null>(null);
+  const [compareResetKey, setCompareResetKey] = useState(0);
   const [milestones, setMilestones] = useState<readonly Milestone[]>([]);
   const [allMilestones, setAllMilestones] = useState<readonly Milestone[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatusResponse | null>(null);
@@ -465,6 +471,50 @@ export default function App() {
     setAllMilestones(all.items);
   }, []);
 
+  const handleCompareStyleShift = useCallback(
+    (suggestion: StyleShiftSuggestion) => {
+      writeStorage('compare.mode', 'date');
+      writeStorage('compare.fromA', suggestion.beforeFrom);
+      writeStorage('compare.toA', suggestion.beforeTo);
+      writeStorage('compare.fromB', suggestion.afterFrom);
+      writeStorage('compare.toB', suggestion.afterTo);
+      setCompareResetKey((k) => k + 1);
+      setActiveTab('compare');
+    },
+    [setActiveTab],
+  );
+
+  const handleCreateMilestoneFromStyleShift = useCallback(
+    async (suggestion: StyleShiftSuggestion) => {
+      const prefix = suggestion.kind === 'shift' ? '打ち方変化' : '一時的変化';
+      const title = `${prefix}（${suggestion.headline}）`.slice(0, 120);
+      const periodLine =
+        suggestion.kind === 'anomaly' && suggestion.endDateJst
+          ? `対象期間: ${suggestion.dateJst} 〜 ${suggestion.endDateJst}`
+          : `変化基準日: ${suggestion.dateJst}〜`;
+      const details = suggestion.metrics
+        .map(
+          (m) =>
+            `${m.label}: ${(m.before * 100).toFixed(1)}% → ${(m.after * 100).toFixed(1)}% (${m.diff >= 0 ? '+' : ''}${(m.diff * 100).toFixed(1)}%)`,
+        )
+        .join('\n');
+      const memo = `${periodLine}\n${details}${
+        suggestion.startingShantenNote ? '\n※配牌差（起手向聴）の影響あり' : ''
+      }`;
+      await createMilestone(
+        {
+          gameType,
+          dateJst: suggestion.dateJst,
+          title,
+          memo,
+        },
+        activePlayerId,
+      );
+      await loadMilestones(gameType, activePlayerId);
+    },
+    [gameType, activePlayerId, loadMilestones],
+  );
+
   const dashboardFrom = dashboardRange.rangeMode === 'date' ? dashboardRange.from : '';
   const dashboardTo = dashboardRange.rangeMode === 'date' ? dashboardRange.to : '';
   const dashboardRecent = dashboardRange.rangeMode === 'count' ? dashboardRange.recentMatches : null;
@@ -501,11 +551,21 @@ export default function App() {
         limit: PAGE_LIMIT,
         offset: pageOffset,
       }),
+      fetchStyleShifts({
+        playerId: activePlayerId,
+        gameType,
+        from: dashboardFrom,
+        to: dashboardTo,
+        recent: dashboardRecent,
+        skip: dashboardSkip,
+        modeIds: selectedModes,
+      }),
     ])
-      .then(([ov, mt]) => {
+      .then(([ov, mt, shifts]) => {
         if (cancelled) return;
         setOverview(ov);
         setMatches(mt);
+        setStyleShifts(shifts);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -821,6 +881,7 @@ export default function App() {
               gameType={gameType}
               overview={overview}
               matches={matches}
+              styleShifts={styleShifts}
               milestones={milestones}
               currentRank={config?.currentRanks[gameType] ?? null}
               loading={loading}
@@ -832,11 +893,14 @@ export default function App() {
               isRangeFiltered={isDashboardRangeFiltered}
               onApplyDateRange={handleApplyDateRangeToAllTabs}
               onApplyMatchCountRange={handleApplyMatchCountRangeToAllTabs}
+              onCompareStyleShift={handleCompareStyleShift}
+              onCreateMilestoneFromStyleShift={handleCreateMilestoneFromStyleShift}
             />
           )}
 
           {activeTab === 'compare' && (
             <CompareView
+              key={compareResetKey}
               playerId={activePlayerId}
               gameType={gameType}
               selectedModes={selectedModes}

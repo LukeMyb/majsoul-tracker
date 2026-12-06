@@ -21,6 +21,7 @@ import type {
   OverviewResponse,
   PlayersResponse,
   PlayerSummary,
+  StyleShiftsResponse,
   SyncStatusResponse,
   TrendsResponse,
 } from '@majsoul-tracker/shared';
@@ -385,6 +386,18 @@ describe('server REST API', () => {
 
     const badRes = await app.request('/api/luck-skill?gameType=pl3&baseline=invalid');
     expect(badRes.status).toBe(400);
+  });
+
+  it('GET /api/style-shifts returns detection result for current period', async () => {
+    const app = makeApp();
+    const res = await app.request('/api/style-shifts?gameType=pl3');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as StyleShiftsResponse;
+    expect(body.gameType).toBe('pl3');
+    expect(body.totalMatches).toBe(2);
+    expect(body.totalRounds).toBe(20);
+    expect(body.sufficientData).toBe(false);
+    expect(body.suggestions).toEqual([]);
   });
 
   it('GET /api/matches adjustedCumulativeGradingScore avoids stale daily_stats overwrite and phantom promotion jumps', async () => {
