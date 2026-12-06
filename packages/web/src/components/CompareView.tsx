@@ -43,6 +43,7 @@ interface CompareViewProps {
   readonly milestones: readonly Milestone[];
   readonly minDate: string | null;
   readonly maxDate: string | null;
+  readonly refreshTick?: number;
 }
 
 function addDaysJst(dateStr: string, deltaDays: number): string {
@@ -114,6 +115,7 @@ export function CompareView({
   milestones,
   minDate,
   maxDate,
+  refreshTick = 0,
 }: CompareViewProps) {
   const today = maxDate ?? todayJst();
   const [compareMode, setCompareMode] = usePersistedState<CompareMode>(
@@ -188,7 +190,7 @@ export function CompareView({
     return () => {
       cancelled = true;
     };
-  }, [playerId, gameType, selectedModes]);
+  }, [playerId, gameType, selectedModes, refreshTick]);
 
   const canBrushSelect = rankSeries.length >= 2;
   const brushRange =
@@ -615,6 +617,7 @@ export function CompareView({
     countB,
     skipB,
     selectedModes,
+    refreshTick,
   ]);
 
   const applyMilestoneSplit = (dateJst: string) => {

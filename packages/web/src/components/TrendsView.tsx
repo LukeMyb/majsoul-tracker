@@ -38,6 +38,7 @@ interface TrendsViewProps {
   readonly skip?: number | null;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
+  readonly refreshTick?: number;
 }
 
 function getRankPalette(playerCount: number): readonly {
@@ -272,6 +273,7 @@ export function TrendsView({
   skip = null,
   selectedModes,
   milestones,
+  refreshTick = 0,
 }: TrendsViewProps) {
   const [granularity, setGranularity] = usePersistedState<TrendGranularity>(
     'trends.granularity',
@@ -319,7 +321,7 @@ export function TrendsView({
     return () => {
       cancelled = true;
     };
-  }, [playerId, gameType, from, to, recent, skip, selectedModes, granularity]);
+  }, [playerId, gameType, from, to, recent, skip, selectedModes, granularity, refreshTick]);
 
   const meta = GAME_TYPE_META[gameType];
 

@@ -425,6 +425,15 @@ export default function App() {
                   : 'データ取得終了';
             setSyncBanner(`${label} (ID: ${finished.playerId}) — ${summary}`);
             void refreshPlayers();
+            void Promise.all([fetchConfig(activePlayerId), fetchSyncStatus(activePlayerId)])
+              .then(([cfg, status]) => {
+                if (cancelled) return;
+                setConfig(cfg);
+                setSyncStatus(status);
+              })
+              .catch(() => {
+                // ignore transient refresh failure
+              });
             setRefreshTick((t) => t + 1);
           }
         })
@@ -436,7 +445,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [activeJobId, refreshPlayers]);
+  }, [activeJobId, activePlayerId, refreshPlayers]);
 
   const handleCancelJob = useCallback(async () => {
     try {
@@ -832,6 +841,7 @@ export default function App() {
               milestones={milestones}
               minDate={config?.dateRanges[gameType].minDate ?? null}
               maxDate={config?.dateRanges[gameType].maxDate ?? null}
+              refreshTick={refreshTick}
             />
           )}
 
@@ -845,6 +855,7 @@ export default function App() {
               skip={trendsSkip}
               selectedModes={selectedModes}
               milestones={milestones}
+              refreshTick={refreshTick}
             />
           )}
 
@@ -858,6 +869,7 @@ export default function App() {
               skip={luckSkillSkip}
               selectedModes={selectedModes}
               milestones={milestones}
+              refreshTick={refreshTick}
             />
           )}
         </div>

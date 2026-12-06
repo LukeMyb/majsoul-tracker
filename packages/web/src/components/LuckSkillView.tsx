@@ -35,6 +35,7 @@ interface LuckSkillViewProps {
   readonly skip?: number | null;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
+  readonly refreshTick?: number;
 }
 
 interface QuadrantMeta {
@@ -222,6 +223,7 @@ export function LuckSkillView({
   skip = null,
   selectedModes,
   milestones,
+  refreshTick = 0,
 }: LuckSkillViewProps) {
   const [granularity, setGranularity] = usePersistedState<TrendGranularity>(
     'luckSkill.granularity',
@@ -265,7 +267,18 @@ export function LuckSkillView({
     return () => {
       cancelled = true;
     };
-  }, [playerId, gameType, from, to, recent, skip, selectedModes, granularity, baselineMode]);
+  }, [
+    playerId,
+    gameType,
+    from,
+    to,
+    recent,
+    skip,
+    selectedModes,
+    granularity,
+    baselineMode,
+    refreshTick,
+  ]);
 
   const meta = GAME_TYPE_META[gameType];
 
