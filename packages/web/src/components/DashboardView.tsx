@@ -1091,7 +1091,7 @@ export function DashboardView({
         </div>
 
         {/* 着順分布 ＋ 段位パフォーマンス（横並び・高さ揃え） */}
-        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-[1.45fr_1fr]">
+        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-[2fr_1fr]">
           {/* 着順分布 横向き棒グラフ */}
           <div className="flex flex-col justify-between rounded-lg border border-slate-800/80 bg-[#0d1117] p-3.5">
             {(() => {
