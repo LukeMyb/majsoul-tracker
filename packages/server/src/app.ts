@@ -15,6 +15,7 @@ import {
   computeLuckSkillSnapshot,
   daysAgoJst,
   extractPlayerLevel,
+  formatLevelLabel,
   getLevelPtSpec,
   getModeDefinition,
   isGameType,
@@ -26,6 +27,7 @@ import type {
   AnalysisBaselineMode,
   CompareResponse,
   ConfigResponse,
+  CurrentRankStatus,
   DailyStatsRecord,
   GameType,
   LuckSkillResponse,
@@ -476,6 +478,77 @@ function buildMatchSeries(
   return points;
 }
 
+function resolveCurrentRankStatus(
+  repo: TrackerRepository,
+  gameType: GameType,
+  playerId: number,
+): CurrentRankStatus | null {
+  const latestMatch = repo.queryMatches(
+    { gameType },
+    { order: 'desc', limit: 1, includeRawJson: true },
+  )[0];
+  const dailyStats = repo.queryDailyStats({ gameType });
+
+  let chosenDaily: DailyStatsRecord | null = null;
+  if (latestMatch) {
+    for (let i = dailyStats.length - 1; i >= 0; i -= 1) {
+      const d = dailyStats[i]!;
+      if (d.dateJst === latestMatch.dateJst && d.modeId === latestMatch.modeId && d.stats.level) {
+        chosenDaily = d;
+        break;
+      }
+    }
+  }
+  if (!chosenDaily) {
+    for (let i = dailyStats.length - 1; i >= 0; i -= 1) {
+      const d = dailyStats[i]!;
+      if (d.stats.level) {
+        chosenDaily = d;
+        break;
+      }
+    }
+  }
+
+  let levelId: number | null = chosenDaily?.stats.level?.id ?? null;
+  let currentPtRaw: number | null = chosenDaily?.stats.level
+    ? chosenDaily.stats.level.score + chosenDaily.stats.level.delta
+    : null;
+  const dateJst = latestMatch?.dateJst ?? chosenDaily?.dateJst ?? '';
+
+  if (latestMatch?.rawJson) {
+    const matchLevel = extractPlayerLevel(latestMatch.rawJson, playerId);
+    if (matchLevel !== null && levelId === null) {
+      levelId = matchLevel;
+    }
+  }
+
+  if (levelId === null) return null;
+  const levelLabel = formatLevelLabel(levelId);
+  const spec = getLevelPtSpec(levelId);
+  if (!levelLabel || !spec) return null;
+
+  const tier = Math.floor((levelId % 1000) / 100);
+  const isKonten = tier >= 6;
+  const maxPt = spec.maxPt;
+  const currentPt =
+    currentPtRaw !== null
+      ? Math.max(0, Math.min(maxPt, Math.round(currentPtRaw)))
+      : spec.initPt;
+  const remainingPt = Math.max(0, maxPt - currentPt);
+  const progress = maxPt > 0 ? Math.max(0, Math.min(1, currentPt / maxPt)) : 0;
+
+  return {
+    level: levelId,
+    levelLabel,
+    currentPt,
+    maxPt,
+    remainingPt,
+    progress,
+    isKonten,
+    dateJst,
+  };
+}
+
 export function createApp(deps: ServerDependencies): Hono {
   const {
     config,
@@ -627,9 +700,15 @@ export function createApp(deps: ServerDependencies): Hono {
     const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
     if (!pid.ok) return c.json({ error: pid.error }, pid.status);
 
-    const dateRanges = dbManager.withPlayerRepo(pid.value, (repo) => ({
-      pl4: repo.getDateRange('pl4'),
-      pl3: repo.getDateRange('pl3'),
+    const { dateRanges, currentRanks } = dbManager.withPlayerRepo(pid.value, (repo) => ({
+      dateRanges: {
+        pl4: repo.getDateRange('pl4'),
+        pl3: repo.getDateRange('pl3'),
+      },
+      currentRanks: {
+        pl4: resolveCurrentRankStatus(repo, 'pl4', pid.value),
+        pl3: resolveCurrentRankStatus(repo, 'pl3', pid.value),
+      },
     }));
 
     const response: ConfigResponse = {
@@ -637,6 +716,7 @@ export function createApp(deps: ServerDependencies): Hono {
       enabledGameTypes: config.enabledGameTypes,
       playerId: pid.value,
       dateRanges,
+      currentRanks,
     };
     return c.json(response);
   });

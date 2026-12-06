@@ -699,6 +699,7 @@ export default function App() {
           setPlayerManagerOpen(true);
         }}
         gameType={gameType}
+        currentRank={config?.currentRanks[gameType] ?? null}
         enabledGameTypes={config?.enabledGameTypes ?? ['pl3', 'pl4']}
         onChangeGameType={handleChangeGameType}
         activeTab={activeTab}
@@ -821,6 +822,7 @@ export default function App() {
               overview={overview}
               matches={matches}
               milestones={milestones}
+              currentRank={config?.currentRanks[gameType] ?? null}
               loading={loading}
               pageOffset={pageOffset}
               pageLimit={PAGE_LIMIT}

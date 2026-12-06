@@ -13,11 +13,23 @@ export interface GameTypeDateRange {
   readonly matchCount: number;
 }
 
+export interface CurrentRankStatus {
+  readonly level: number;
+  readonly levelLabel: string;
+  readonly currentPt: number;
+  readonly maxPt: number;
+  readonly remainingPt: number;
+  readonly progress: number;
+  readonly isKonten: boolean;
+  readonly dateJst: string;
+}
+
 export interface ConfigResponse {
   readonly defaultGameType: GameType;
   readonly enabledGameTypes: readonly GameType[];
   readonly playerId: number;
   readonly dateRanges: Readonly<Record<GameType, GameTypeDateRange>>;
+  readonly currentRanks: Readonly<Record<GameType, CurrentRankStatus | null>>;
 }
 
 export interface PlayerSummary {

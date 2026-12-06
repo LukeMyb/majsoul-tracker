@@ -97,6 +97,7 @@ export type {
   CompareResponse,
   ConfigResponse,
   CurrentJobResponse,
+  CurrentRankStatus,
   ExtendedStatsDiff,
   GameTypeDateRange,
   MatchesResponse,

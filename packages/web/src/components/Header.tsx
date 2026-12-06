@@ -10,8 +10,14 @@ import {
   Users,
 } from 'lucide-react';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
-import type { GameType, PlayerSummary, SyncStatusResponse } from '@majsoul-tracker/shared';
+import type {
+  CurrentRankStatus,
+  GameType,
+  PlayerSummary,
+  SyncStatusResponse,
+} from '@majsoul-tracker/shared';
 import { formatIsoToJst } from '../lib/format.js';
+import { getLevelColor } from '../lib/rankChart.js';
 
 export type ActiveTab = 'dashboard' | 'compare' | 'trends' | 'luckSkill';
 
@@ -22,6 +28,7 @@ interface HeaderProps {
   readonly onRefreshPlayers: () => void;
   readonly onOpenPlayerManager: () => void;
   readonly gameType: GameType;
+  readonly currentRank?: CurrentRankStatus | null;
   readonly enabledGameTypes: readonly GameType[];
   readonly onChangeGameType: (gt: GameType) => void;
   readonly activeTab: ActiveTab;
@@ -47,6 +54,7 @@ export function Header({
   onRefreshPlayers,
   onOpenPlayerManager,
   gameType,
+  currentRank = null,
   enabledGameTypes,
   onChangeGameType,
   activeTab,
@@ -75,10 +83,51 @@ export function Header({
               <h1 className="text-base font-bold tracking-tight text-slate-100">
                 majsoul-tracker
               </h1>
-              <p className="text-[11px] text-slate-400">
-                初期{GAME_TYPE_META[gameType].initialScore.toLocaleString()}点 / 基準平均順位{' '}
-                {GAME_TYPE_META[gameType].baseAvgRank.toFixed(2)}
-              </p>
+              {currentRank ? (
+                <div
+                  className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums"
+                  title={
+                    currentRank.isKonten
+                      ? `現在段位: ${currentRank.levelLabel}`
+                      : `現在段位: ${currentRank.levelLabel} (${currentRank.currentPt.toLocaleString('ja-JP')} / ${currentRank.maxPt.toLocaleString('ja-JP')} pt・昇段まであと ${currentRank.remainingPt.toLocaleString('ja-JP')} pt)`
+                  }
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: getLevelColor(currentRank.level) }}
+                  />
+                  <span
+                    className="font-semibold"
+                    style={{ color: getLevelColor(currentRank.level) }}
+                  >
+                    {currentRank.levelLabel}
+                  </span>
+                  {!currentRank.isKonten && (
+                    <>
+                      <span className="text-slate-300">
+                        {currentRank.currentPt.toLocaleString('ja-JP')}
+                        <span className="text-slate-500">
+                          /{currentRank.maxPt.toLocaleString('ja-JP')}pt
+                        </span>
+                      </span>
+                      <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-slate-800 sm:inline-block">
+                        <span
+                          className="block h-full rounded-full"
+                          style={{
+                            width: `${Math.round(currentRank.progress * 100)}%`,
+                            backgroundColor: getLevelColor(currentRank.level),
+                          }}
+                        />
+                      </span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  初期{GAME_TYPE_META[gameType].initialScore.toLocaleString()}点 / 基準平均順位{' '}
+                  {GAME_TYPE_META[gameType].baseAvgRank.toFixed(2)}
+                </p>
+              )}
             </div>
           </div>
 
