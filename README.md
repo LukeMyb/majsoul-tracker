@@ -32,13 +32,18 @@
 
 ## セットアップ手順
 
-### 1. 依存パッケージのインストール
+### 1. 牌譜屋 API トークンの取得（必須）
+
+本ツールで雀魂牌譜屋（`amae-koromo`）API からデータを取得するには、API トークン（Bearer トークン）が必要です。
+牌譜屋の作者である **sapikachu** さんへメール等で連絡し、API トークンを発行してもらってください。取得したトークンは手順 3 の `.env`（`AMAE_API_KEY`）に設定します。
+
+### 2. 依存パッケージのインストール
 
 ```bash
 pnpm install
 ```
 
-### 2. 環境変数ファイル（`.env`）の作成
+### 3. 環境変数ファイル（`.env`）の作成
 
 `.env.example` をコピーして `.env` を作成し、ご自身の設定を記入します（`.env` は `.gitignore` で除外されています）。
 
@@ -52,7 +57,7 @@ AMAE_API_BASE_URL=https://5-data.amae-koromo.com/api/v2
 PLAYER_ID=あなたの牌譜屋プレイヤーID（数値）
 ENABLED_GAME_TYPES=pl3,pl4
 DEFAULT_GAME_TYPE=pl3
-AMAE_API_KEY=取得したBearerトークン
+AMAE_API_KEY=発行してもらったBearerトークン
 REQUEST_INTERVAL_MS=1500
 DB_PATH=./data/majsoul.db
 SERVER_HOST=127.0.0.1
@@ -61,13 +66,13 @@ WEB_HOST=127.0.0.1
 WEB_PORT=3812
 ```
 
-### 3. API 疎通確認
+### 4. API 疎通確認
 
 ```bash
 pnpm collector:probe
 ```
 
-### 4. 初回データ取得（過去データ一括取得）
+### 5. 初回データ取得（過去データ一括取得）
 
 ```bash
 # 例: 2026-01-01 以降の全有効ルールを取得
@@ -87,7 +92,7 @@ pnpm collector:backfill -- --player-id 12345678 --name "表示名" --memo "メ�
 
 ※途中で終了した場合や HTTP 429 が発生した場合でも、取得済みの日別スタッツはスキップされるため、同じコマンドを再実行すれば続きから再開できます。
 
-### 5. Web アプリの起動
+### 6. Web アプリの起動
 
 ```bash
 pnpm dev
