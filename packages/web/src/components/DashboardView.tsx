@@ -1283,6 +1283,16 @@ export function DashboardView({
               const scaleMax = Math.min(100, Math.max(50, Math.ceil((maxPct + 5) / 10) * 10));
               const evenPct = 100 / meta.playerCount;
               const evenLeft = (evenPct / scaleMax) * 100;
+              const rentaiRate = basic?.rentaiRate ?? null;
+              const rentaiBase = 2 / meta.playerCount;
+              const rentaiBadgeClass =
+                rentaiRate === null
+                  ? 'bg-slate-800/80 text-slate-400 ring-1 ring-slate-700'
+                  : rentaiRate > rentaiBase + 1e-9
+                    ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40'
+                    : rentaiRate < rentaiBase - 1e-9
+                      ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/40'
+                      : 'bg-slate-800/80 text-slate-200 ring-1 ring-slate-600/80';
 
               return (
                 <>
@@ -1292,13 +1302,20 @@ export function DashboardView({
                       <div
                         className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-800/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-600/80 tabular-nums"
                         style={{ left: `${evenLeft}%` }}
+                        title={`均等基準 ${evenPct.toFixed(1)}%`}
                       >
                         {evenPct.toFixed(1)}%
                       </div>
                     </div>
-                    <span className="text-right text-[11px] text-slate-500 tabular-nums">
-                      均等基準 {evenPct.toFixed(1)}%
-                    </span>
+                    <div className="flex justify-end">
+                      <span
+                        title={`${meta.playerCount === 3 ? '連対率（ラス回避率）' : '連対率（1-2位率）'}: 基準 ${(rentaiBase * 100).toFixed(1)}%`}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${rentaiBadgeClass}`}
+                      >
+                        <span className="font-normal opacity-85">連対</span>
+                        <span>{formatPercent(rentaiRate)}</span>
+                      </span>
+                    </div>
                   </div>
 
                   <div className="relative">
