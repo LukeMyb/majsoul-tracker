@@ -435,6 +435,144 @@ describe('server REST API', () => {
     expect(last.adjustedCumulativeGradingScore).toBe(181);
   });
 
+  it('GET /api/matches resolves initial levelPt accurately when recent/skip starts mid-day or daily_stats is stale', async () => {
+    const app = makeApp();
+
+    // 2026-11-18 に 4 戦（玉南 mode=24）: 開始前pt=409 -> +203(612) -> -242(370) -> -1(369) -> +186(555)
+    // daily_stats.stats.level は 4 戦目の (score=369, delta=186) を保持
+    repo.upsertMatches([
+      {
+        uuid: 'd18-1',
+        gameType: 'pl3',
+        startTime: 1794984932,
+        endTime: 1794985500,
+        dateJst: '2026-11-18',
+        modeId: 24,
+        rank: 1,
+        score: 55000,
+        gradingScore: 203,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      {
+        uuid: 'd18-2',
+        gameType: 'pl3',
+        startTime: 1794990411,
+        endTime: 1794991000,
+        dateJst: '2026-11-18',
+        modeId: 24,
+        rank: 3,
+        score: 5000,
+        gradingScore: -242,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      {
+        uuid: 'd18-3',
+        gameType: 'pl3',
+        startTime: 1794991159,
+        endTime: 1794992000,
+        dateJst: '2026-11-18',
+        modeId: 24,
+        rank: 2,
+        score: 34000,
+        gradingScore: -1,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      {
+        uuid: 'd18-4',
+        gameType: 'pl3',
+        startTime: 1794994458,
+        endTime: 1794995000,
+        dateJst: '2026-11-18',
+        modeId: 24,
+        rank: 1,
+        score: 52000,
+        gradingScore: 186,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      // 翌日 2026-11-19 に 2 戦だが daily_stats は 1 戦目時点で止まっている（stale）
+      {
+        uuid: 'd19-1',
+        gameType: 'pl3',
+        startTime: 1795070000,
+        endTime: 1795070900,
+        dateJst: '2026-11-19',
+        modeId: 24,
+        rank: 2,
+        score: 36000,
+        gradingScore: 17,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      {
+        uuid: 'd19-2',
+        gameType: 'pl3',
+        startTime: 1795075000,
+        endTime: 1795075900,
+        dateJst: '2026-11-19',
+        modeId: 24,
+        rank: 1,
+        score: 56000,
+        gradingScore: 191,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+    ]);
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2026-11-18',
+      modeId: 24,
+      matchCount: 4,
+      roundCount: 24,
+      statsJson: JSON.stringify({
+        count: 4,
+        rank_rates: [0.5, 0.25, 0.25],
+        rank_avg_score: [53500, 34000, 5000],
+        avg_rank: 1.75,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 20402, score: 369, delta: 186 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 24 }),
+      updatedAt: '2026-11-18T23:59:00.000Z',
+    });
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2026-11-19',
+      modeId: 24,
+      matchCount: 1,
+      roundCount: 6,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [0, 1, 0],
+        rank_avg_score: [null, 36000, null],
+        avg_rank: 2,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 20402, score: 555, delta: 17 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 6 }),
+      updatedAt: '2026-11-19T12:00:00.000Z',
+    });
+
+    // 1) recent=4: 2026-11-18 の途中（3戦目 d18-3）から開始しても initPt(1600) にフォールバックせず 370-1=369 になる
+    const resMidDay = await app.request('/api/matches?gameType=pl3&modes=24&recent=4');
+    expect(resMidDay.status).toBe(200);
+    const bodyMidDay = (await resMidDay.json()) as MatchesResponse;
+    expect(bodyMidDay.series.map((p) => p.levelPt)).toEqual([369, 555, 572, 763]);
+
+    // 2) recent=2&skip=4: 2026-11-18 の前半 2 戦のみ（末尾が切れている）でも 409+203=612, 612-242=370 を算出
+    const resSkipped = await app.request('/api/matches?gameType=pl3&modes=24&recent=2&skip=4');
+    expect(resSkipped.status).toBe(200);
+    const bodySkipped = (await resSkipped.json()) as MatchesResponse;
+    expect(bodySkipped.series.map((p) => p.levelPt)).toEqual([612, 370]);
+
+    // 3) recent=1: daily_stats が 1 戦目で止まっている日の 2 戦目のみでも順算で 555+17+191=763 になる
+    const resStale = await app.request('/api/matches?gameType=pl3&modes=24&recent=1');
+    expect(resStale.status).toBe(200);
+    const bodyStale = (await resStale.json()) as MatchesResponse;
+    expect(bodyStale.series.map((p) => p.levelPt)).toEqual([763]);
+  });
+
   it('CRUD /api/players manages guest DBs and isolates queries by playerId', async () => {
     const app = makeApp();
     const guestId = 20000099;

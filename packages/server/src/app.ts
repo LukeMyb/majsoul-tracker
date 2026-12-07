@@ -347,10 +347,84 @@ function getBucketKey(dateJst: string, granularity: TrendGranularity): string {
   return `${y}-${m}-${dd}`;
 }
 
+function resolveInitialInRankPt(params: {
+  readonly firstMatch: MatchRecord;
+  readonly firstLevel: number;
+  readonly firstSpec: ReturnType<typeof getLevelPtSpec> & {};
+  readonly playerId: number;
+  readonly dailyStatByKey: ReadonlyMap<string, DailyStatsRecord>;
+  readonly firstDateAllMatches: readonly MatchRecord[];
+}): number {
+  const { firstMatch, firstLevel, firstSpec, playerId, dailyStatByKey, firstDateAllMatches } =
+    params;
+  const firstKey = `${firstMatch.dateJst}#${firstMatch.modeId}`;
+  const firstDaily = dailyStatByKey.get(firstKey);
+  const firstDailyLevel: PlayerLevel | undefined = firstDaily?.stats.level;
+
+  if (
+    !firstDaily ||
+    !firstDailyLevel ||
+    firstDailyLevel.id !== firstLevel ||
+    firstDaily.matchCount <= 0
+  ) {
+    return firstSpec.initPt;
+  }
+
+  const firstIdx = firstDateAllMatches.findIndex((m) => m.uuid === firstMatch.uuid);
+  if (firstIdx === -1) {
+    return firstSpec.initPt;
+  }
+
+  // daily_stats.stats.level はその日の当該モードの matchCount 番目の対局時点の
+  // (対局前pt=score, 今回増減=delta) を保持しているため、その対局を基準点として逆算・順算する。
+  let modeSeen = 0;
+  let anchorIdx = -1;
+  for (let j = 0; j < firstDateAllMatches.length; j += 1) {
+    if (firstDateAllMatches[j]!.modeId === firstMatch.modeId) {
+      modeSeen += 1;
+      if (modeSeen === firstDaily.matchCount) {
+        anchorIdx = j;
+        break;
+      }
+    }
+  }
+  if (anchorIdx === -1) {
+    return firstSpec.initPt;
+  }
+
+  const anchorMatch = firstDateAllMatches[anchorIdx]!;
+  if (anchorMatch.gradingScore !== firstDailyLevel.delta) {
+    return firstSpec.initPt;
+  }
+
+  const rangeStart = Math.min(firstIdx, anchorIdx);
+  const rangeEnd = Math.max(firstIdx, anchorIdx);
+  for (let j = rangeStart; j <= rangeEnd; j += 1) {
+    const lv = extractPlayerLevel(firstDateAllMatches[j]!.rawJson, playerId);
+    if (lv !== firstLevel) {
+      return firstSpec.initPt;
+    }
+  }
+
+  let pt = firstDailyLevel.score;
+  if (firstIdx <= anchorIdx) {
+    for (let j = firstIdx; j < anchorIdx; j += 1) {
+      pt -= firstDateAllMatches[j]!.gradingScore;
+    }
+  } else {
+    for (let j = anchorIdx; j < firstIdx; j += 1) {
+      pt += firstDateAllMatches[j]!.gradingScore;
+    }
+  }
+
+  return Math.max(0, Math.min(firstSpec.maxPt, pt));
+}
+
 function buildMatchSeries(
   ascMatches: readonly MatchRecord[],
   playerId: number,
   dailyStats: readonly DailyStatsRecord[] = [],
+  firstDateAllMatches: readonly MatchRecord[] = ascMatches,
 ): MatchSeriesPoint[] {
   const points: MatchSeriesPoint[] = [];
   let rankSum20 = 0;
@@ -361,18 +435,13 @@ function buildMatchSeries(
   // 各対局の段位IDを事前抽出
   const levels = ascMatches.map((m) => extractPlayerLevel(m.rawJson, playerId));
 
-  // (dateJst, modeId) ごとの日別スタッツ段位情報・対局数を構築（先頭日の初期pt逆算のみに使用）
+  // (dateJst, modeId) ごとの日別スタッツ段位情報を構築（先頭日の初期pt算出に使用）
   const dailyStatByKey = new Map<string, DailyStatsRecord>();
   for (const d of dailyStats) {
     dailyStatByKey.set(`${d.dateJst}#${d.modeId}`, d);
   }
-  const matchCountByKey = new Map<string, number>();
-  for (const m of ascMatches) {
-    const key = `${m.dateJst}#${m.modeId}`;
-    matchCountByKey.set(key, (matchCountByKey.get(key) ?? 0) + 1);
-  }
 
-  // 先頭対局の開始時点の段位内ptを日別スタッツから逆算（件数一致時のみ採用、不一致なら段位初期pt）
+  // 先頭対局の開始時点の段位内ptを日別スタッツと先頭日の全対局から算出（算出不可なら段位初期pt）
   let inRankPt: number | null = null;
   let prevLevel: number | null = null;
 
@@ -381,35 +450,14 @@ function buildMatchSeries(
     const firstLevel = levels[0] ?? null;
     const firstSpec = getLevelPtSpec(firstLevel);
     if (firstLevel !== null && firstSpec) {
-      const firstKey = `${firstMatch.dateJst}#${firstMatch.modeId}`;
-      const firstDaily = dailyStatByKey.get(firstKey);
-      const firstDailyLevel: PlayerLevel | undefined = firstDaily?.stats.level;
-      let initialPt = firstSpec.initPt;
-
-      if (
-        firstDaily &&
-        firstDailyLevel &&
-        firstDailyLevel.id === firstLevel &&
-        firstDaily.matchCount === matchCountByKey.get(firstKey)
-      ) {
-        let sameLevelAll = true;
-        let sumGrading = 0;
-        for (let j = 0; j < ascMatches.length; j += 1) {
-          const mj = ascMatches[j]!;
-          if (`${mj.dateJst}#${mj.modeId}` !== firstKey) continue;
-          if (levels[j] !== firstLevel) {
-            sameLevelAll = false;
-            break;
-          }
-          sumGrading += mj.gradingScore;
-        }
-        if (sameLevelAll) {
-          const endOfDayPt = firstDailyLevel.score + firstDailyLevel.delta;
-          initialPt = Math.max(0, Math.min(firstSpec.maxPt, endOfDayPt - sumGrading));
-        }
-      }
-
-      inRankPt = initialPt;
+      inRankPt = resolveInitialInRankPt({
+        firstMatch,
+        firstLevel,
+        firstSpec,
+        playerId,
+        dailyStatByKey,
+        firstDateAllMatches,
+      });
     }
   }
 
@@ -1274,8 +1322,8 @@ export function createApp(deps: ServerDependencies): Hono {
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 50;
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
 
-    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
-      resolvePeriodData(repo, {
+    const { resolved, firstDateAllMatches } = dbManager.withPlayerRepo(pid.value, (repo) => {
+      const resolvedData = resolvePeriodData(repo, {
         gameType: gt.value,
         from: from.value,
         to: to.value,
@@ -1283,8 +1331,16 @@ export function createApp(deps: ServerDependencies): Hono {
         skip: skip.value,
         modeIds: modes.value,
         includeRawJson: true,
-      }),
-    );
+      });
+      const firstMatch = resolvedData.ascMatches[0];
+      const firstDayMatches = firstMatch
+        ? repo.queryMatches(
+            { gameType: gt.value, from: firstMatch.dateJst, to: firstMatch.dateJst },
+            { order: 'asc', includeRawJson: true },
+          )
+        : [];
+      return { resolved: resolvedData, firstDateAllMatches: firstDayMatches };
+    });
 
     const total = resolved.ascMatches.length;
     const pagedDesc = [...resolved.ascMatches].reverse().slice(offset, offset + limit);
@@ -1309,7 +1365,12 @@ export function createApp(deps: ServerDependencies): Hono {
       limit,
       offset,
       items,
-      series: buildMatchSeries(resolved.ascMatches, pid.value, resolved.dailyStats),
+      series: buildMatchSeries(
+        resolved.ascMatches,
+        pid.value,
+        resolved.dailyStats,
+        firstDateAllMatches,
+      ),
     };
     return c.json(response);
   });
