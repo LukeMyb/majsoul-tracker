@@ -50,6 +50,11 @@ export interface BackfillOptions {
 }
 
 const RECORDS_PAGE_LIMIT = 100;
+/**
+ * 対局数に対して daily_stats.match_count が不足している日を再同期対象とする猶予期間（最終対局終了から24時間）。
+ * 24時間経過後に再取得してもなお不一致の場合は上流データの永続的な差異とみなし、毎回の無限リトライを防ぐ。
+ */
+const STALE_DAILY_STATS_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function checkFailureStatus(
   res: AmaeApiResponse<unknown>,
@@ -110,9 +115,21 @@ async function fetchAndSaveDailyStats(
   gameType: GameType,
   dateJst: string,
   modeId: ModeId,
-): Promise<{ status: 'ok' } | { status: 'rate_limited' | 'error'; message: string }> {
+  options: { readonly force?: boolean; readonly logger?: SyncLogger } = {},
+): Promise<{ status: 'ok'; updated: boolean } | { status: 'rate_limited' | 'error'; message: string }> {
+  const force = options.force ?? false;
+  const logger = options.logger ?? defaultLogger;
   const startMs = jstDateToStartMs(dateJst);
-  const endMs = jstDateToEndMs(dateJst);
+  const dayEndMs = jstDateToEndMs(dateJst);
+  const nowMs = Date.now();
+  const latestEndSec = repo.getLatestMatchEndTimeForDayMode(gameType, dateJst, modeId);
+  const latestEndMs = latestEndSec !== null ? latestEndSec * 1000 + 999 : 0;
+  // 当日（dayEndMs が未来）は現在時刻で上限を切ることで、同一日内に固定の未来 endMs を
+  // 繰り返し叩いて CDN/API の古いキャッシュ応答を引き続ける現象を防ぐ。
+  const endMs =
+    dayEndMs > nowMs
+      ? Math.min(dayEndMs, Math.max(startMs, nowMs, latestEndMs))
+      : dayEndMs;
 
   const statsRes = await client.fetchPlayerStats(gameType, {
     playerId,
@@ -130,6 +147,14 @@ async function fetchAndSaveDailyStats(
       status: 'error',
       message: `${gameType} player_stats スキーマ検証失敗 (${dateJst}, mode=${modeId}): ${parsedStats.error.message}`,
     };
+  }
+
+  const existingMatchCount = repo.getDailyStatsMatchCount(gameType, dateJst, modeId);
+  if (!force && existingMatchCount !== null && parsedStats.data.count < existingMatchCount) {
+    logger.warn(
+      `[sync:${gameType}] daily_stats ${dateJst} mode=${modeId}: API応答の対局数 (${parsedStats.data.count}) が既存値 (${existingMatchCount}) より少ないため上書きをスキップ`,
+    );
+    return { status: 'ok', updated: false };
   }
 
   const extRes = await client.fetchPlayerExtendedStats(gameType, {
@@ -164,7 +189,7 @@ async function fetchAndSaveDailyStats(
     updatedAt: new Date().toISOString(),
   });
 
-  return { status: 'ok' };
+  return { status: 'ok', updated: true };
 }
 
 export async function syncGameType(
@@ -275,7 +300,41 @@ export async function syncGameType(
     cursorEndMs = nextCursor;
   }
 
-  if (newMatches.length === 0) {
+  if (newMatches.length > 0) {
+    repo.upsertMatches(newMatches);
+    logger.info(`[sync:${gameType}] 新規対局 ${newMatches.length} 件を保存`);
+  }
+
+  const targetMap = new Map<string, { dateJst: string; modeId: ModeId }>();
+  for (const m of newMatches) {
+    const key = `${m.dateJst}#${m.modeId}`;
+    if (!targetMap.has(key)) {
+      targetMap.set(key, { dateJst: m.dateJst, modeId: m.modeId });
+    }
+  }
+
+  // 対局数に対して daily_stats.match_count が不足・欠損している日（API反映遅れやキャッシュヒット等）も再同期対象に含める
+  const staleTargets = repo.getStaleDailyStatsTargets(gameType);
+  for (const stale of staleTargets) {
+    const key = `${stale.dateJst}#${stale.modeId}`;
+    if (targetMap.has(key)) {
+      continue;
+    }
+    const updatedAtMs = stale.dailyUpdatedAt ? Date.parse(stale.dailyUpdatedAt) : Number.NaN;
+    const withinRetryWindow =
+      stale.dailyMatchCount === null ||
+      !Number.isFinite(updatedAtMs) ||
+      updatedAtMs < stale.maxEndTime * 1000 + STALE_DAILY_STATS_RETRY_WINDOW_MS;
+    if (withinRetryWindow) {
+      targetMap.set(key, { dateJst: stale.dateJst, modeId: stale.modeId });
+    }
+  }
+
+  const targets = [...targetMap.values()].sort(
+    (a, b) => a.dateJst.localeCompare(b.dateJst) || a.modeId - b.modeId,
+  );
+
+  if (newMatches.length === 0 && targets.length === 0) {
     const msg = '新規対局なし';
     repo.insertSyncLog({
       gameType,
@@ -296,20 +355,6 @@ export async function syncGameType(
     };
   }
 
-  repo.upsertMatches(newMatches);
-  logger.info(`[sync:${gameType}] 新規対局 ${newMatches.length} 件を保存`);
-
-  const targetMap = new Map<string, { dateJst: string; modeId: ModeId }>();
-  for (const m of newMatches) {
-    const key = `${m.dateJst}#${m.modeId}`;
-    if (!targetMap.has(key)) {
-      targetMap.set(key, { dateJst: m.dateJst, modeId: m.modeId });
-    }
-  }
-  const targets = [...targetMap.values()].sort(
-    (a, b) => a.dateJst.localeCompare(b.dateJst) || a.modeId - b.modeId,
-  );
-
   let updatedDaysCount = 0;
   for (const [idx, target] of targets.entries()) {
     logger.info(
@@ -322,6 +367,7 @@ export async function syncGameType(
       gameType,
       target.dateJst,
       target.modeId,
+      { logger },
     );
     if (statResult.status !== 'ok') {
       repo.insertSyncLog({
@@ -342,7 +388,9 @@ export async function syncGameType(
         message: statResult.message,
       };
     }
-    updatedDaysCount += 1;
+    if (statResult.updated) {
+      updatedDaysCount += 1;
+    }
   }
 
   const msg = `新規対局 ${newMatches.length} 件、日別スタッツ ${updatedDaysCount} 件を更新`;
@@ -569,7 +617,8 @@ export async function backfillGameType(
       };
     }
 
-    if (!force && repo.hasDailyStats(gameType, item.dateJst, item.modeId)) {
+    const existingDailyCount = repo.getDailyStatsMatchCount(gameType, item.dateJst, item.modeId);
+    if (!force && existingDailyCount !== null && existingDailyCount >= item.matchCount) {
       skippedDaysCount += 1;
       emitProgress({
         gameType,
@@ -605,6 +654,7 @@ export async function backfillGameType(
       gameType,
       item.dateJst,
       item.modeId,
+      { force, logger },
     );
 
     if (statResult.status !== 'ok') {
@@ -629,7 +679,9 @@ export async function backfillGameType(
       };
     }
 
-    updatedDaysCount += 1;
+    if (statResult.updated) {
+      updatedDaysCount += 1;
+    }
     emitProgress({
       gameType,
       phase: 'daily_stats',

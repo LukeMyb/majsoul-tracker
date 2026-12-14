@@ -840,4 +840,109 @@ describe('server REST API', () => {
     expect(copiedBuffers).toHaveLength(1);
     expect(copiedBuffers[0]?.equals(Buffer.from(validPng))).toBe(true);
   });
+
+  it('GET /api/config resolves currentRanks accurately when daily_stats lags behind matches, spans days/modes, or crosses rank changes', async () => {
+    const app = makeApp();
+
+    // 1) 同日内で daily_stats が 1 戦目止まり（match_count=1）で、2 戦目が matches に先行保存されているケース
+    repo.upsertMatches([
+      {
+        uuid: 'cr-1',
+        gameType: 'pl3',
+        startTime: 1797246938,
+        endTime: 1797248299,
+        dateJst: '2026-12-14',
+        modeId: 24,
+        rank: 2,
+        score: 22600,
+        gradingScore: -12,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      {
+        uuid: 'cr-2',
+        gameType: 'pl3',
+        startTime: 1797248338,
+        endTime: 1797249838,
+        dateJst: '2026-12-14',
+        modeId: 24,
+        rank: 3,
+        score: 20800,
+        gradingScore: -219,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+    ]);
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2026-12-14',
+      modeId: 24,
+      matchCount: 1,
+      roundCount: 8,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [0, 1, 0],
+        rank_avg_score: [null, 22600, null],
+        avg_rank: 2,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 20402, score: 2025, delta: -12 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 8 }),
+      updatedAt: '2026-12-14T12:37:22.000Z',
+    });
+
+    const resSameDay = await app.request('/api/config');
+    expect(resSameDay.status).toBe(200);
+    const bodySameDay = (await resSameDay.json()) as ConfigResponse;
+    // 2025 - 12 - 219 = 1794 (daily_stats のみの 2013 ではない)
+    expect(bodySameDay.currentRanks.pl3?.level).toBe(20402);
+    expect(bodySameDay.currentRanks.pl3?.currentPt).toBe(1794);
+    expect(bodySameDay.currentRanks.pl3?.remainingPt).toBe(3200 - 1794);
+
+    // 2) 翌日に別モード（mode=23 東風）で 1 戦打ち、まだ daily_stats が存在しないケース
+    repo.upsertMatches([
+      {
+        uuid: 'cr-3',
+        gameType: 'pl3',
+        startTime: 1797330000,
+        endTime: 1797330600,
+        dateJst: '2026-12-15',
+        modeId: 23,
+        rank: 1,
+        score: 48000,
+        gradingScore: 106,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+    ]);
+
+    const resNextDay = await app.request('/api/config');
+    const bodyNextDay = (await resNextDay.json()) as ConfigResponse;
+    // 1794 + 106 = 1900
+    expect(bodyNextDay.currentRanks.pl3?.level).toBe(20402);
+    expect(bodyNextDay.currentRanks.pl3?.currentPt).toBe(1900);
+    expect(bodyNextDay.currentRanks.pl3?.dateJst).toBe('2026-12-15');
+
+    // 3) その後に昇段（20402 -> 20403, initPt=1800）して 1 戦打ったケース
+    repo.upsertMatches([
+      {
+        uuid: 'cr-4',
+        gameType: 'pl3',
+        startTime: 1797335000,
+        endTime: 1797336000,
+        dateJst: '2026-12-15',
+        modeId: 24,
+        rank: 1,
+        score: 52000,
+        gradingScore: 205,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20403 }] }),
+      },
+    ]);
+
+    const resPromoted = await app.request('/api/config');
+    const bodyPromoted = (await resPromoted.json()) as ConfigResponse;
+    // 雀豪3 初期pt 1800 + 205 = 2005
+    expect(bodyPromoted.currentRanks.pl3?.level).toBe(20403);
+    expect(bodyPromoted.currentRanks.pl3?.levelLabel).toBe('雀豪3');
+    expect(bodyPromoted.currentRanks.pl3?.currentPt).toBe(2005);
+    expect(bodyPromoted.currentRanks.pl3?.maxPt).toBe(3600);
+  });
 });

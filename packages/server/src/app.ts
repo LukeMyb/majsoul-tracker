@@ -529,6 +529,82 @@ function buildMatchSeries(
   return points;
 }
 
+interface RankAnchor {
+  readonly match: MatchRecord;
+  readonly levelId: number;
+  readonly scoreBeforeMatch: number;
+}
+
+function findLatestValidRankAnchor(
+  repo: TrackerRepository,
+  gameType: GameType,
+  playerId: number,
+  dailyStats: readonly DailyStatsRecord[],
+): RankAnchor | null {
+  const byDate = new Map<string, DailyStatsRecord[]>();
+  for (const d of dailyStats) {
+    if (!d.stats.level || d.matchCount <= 0) {
+      continue;
+    }
+    const list = byDate.get(d.dateJst);
+    if (list) {
+      list.push(d);
+    } else {
+      byDate.set(d.dateJst, [d]);
+    }
+  }
+
+  const datesDesc = [...byDate.keys()].sort((a, b) => b.localeCompare(a));
+
+  for (const dateJst of datesDesc) {
+    const candidates = byDate.get(dateJst);
+    if (!candidates || candidates.length === 0) continue;
+
+    const dayMatches = repo.queryMatches(
+      { gameType, from: dateJst, to: dateJst },
+      { order: 'asc', includeRawJson: true },
+    );
+    if (dayMatches.length === 0) continue;
+
+    let bestAnchor: RankAnchor | null = null;
+    for (const d of candidates) {
+      const level = d.stats.level;
+      if (!level) continue;
+
+      let modeSeen = 0;
+      let anchorMatch: MatchRecord | null = null;
+      for (const m of dayMatches) {
+        if (m.modeId === d.modeId) {
+          modeSeen += 1;
+          if (modeSeen === d.matchCount) {
+            anchorMatch = m;
+            break;
+          }
+        }
+      }
+      if (!anchorMatch) continue;
+      if (Math.abs(anchorMatch.gradingScore - level.delta) > 1e-6) continue;
+
+      const matchLevel = extractPlayerLevel(anchorMatch.rawJson, playerId);
+      if (matchLevel !== null && matchLevel !== level.id) continue;
+
+      if (!bestAnchor || anchorMatch.startTime > bestAnchor.match.startTime) {
+        bestAnchor = {
+          match: anchorMatch,
+          levelId: level.id,
+          scoreBeforeMatch: level.score,
+        };
+      }
+    }
+
+    if (bestAnchor) {
+      return bestAnchor;
+    }
+  }
+
+  return null;
+}
+
 function resolveCurrentRankStatus(
   repo: TrackerRepository,
   gameType: GameType,
@@ -540,36 +616,81 @@ function resolveCurrentRankStatus(
   )[0];
   const dailyStats = repo.queryDailyStats({ gameType });
 
-  let chosenDaily: DailyStatsRecord | null = null;
-  if (latestMatch) {
-    for (let i = dailyStats.length - 1; i >= 0; i -= 1) {
-      const d = dailyStats[i]!;
-      if (d.dateJst === latestMatch.dateJst && d.modeId === latestMatch.modeId && d.stats.level) {
-        chosenDaily = d;
-        break;
-      }
-    }
-  }
-  if (!chosenDaily) {
-    for (let i = dailyStats.length - 1; i >= 0; i -= 1) {
-      const d = dailyStats[i]!;
-      if (d.stats.level) {
-        chosenDaily = d;
-        break;
-      }
-    }
-  }
+  let levelId: number | null = null;
+  let currentPtRaw: number | null = null;
+  let dateJst = latestMatch?.dateJst ?? '';
 
-  let levelId: number | null = chosenDaily?.stats.level?.id ?? null;
-  let currentPtRaw: number | null = chosenDaily?.stats.level
-    ? chosenDaily.stats.level.score + chosenDaily.stats.level.delta
+  const anchor = latestMatch
+    ? findLatestValidRankAnchor(repo, gameType, playerId, dailyStats)
     : null;
-  const dateJst = latestMatch?.dateJst ?? chosenDaily?.dateJst ?? '';
 
-  if (latestMatch?.rawJson) {
-    const matchLevel = extractPlayerLevel(latestMatch.rawJson, playerId);
-    if (matchLevel !== null && levelId === null) {
-      levelId = matchLevel;
+  if (anchor) {
+    const tailMatches = repo.queryMatches(
+      { gameType, from: anchor.match.dateJst },
+      { order: 'asc', includeRawJson: true },
+    );
+    const anchorIdx = tailMatches.findIndex((m) => m.uuid === anchor.match.uuid);
+
+    if (anchorIdx !== -1) {
+      let curLevel = anchor.levelId;
+      let curPt = anchor.scoreBeforeMatch;
+
+      for (let i = anchorIdx; i < tailMatches.length; i += 1) {
+        const m = tailMatches[i]!;
+        if (i > anchorIdx) {
+          const matchLevel = extractPlayerLevel(m.rawJson, playerId);
+          if (matchLevel !== null && matchLevel !== curLevel) {
+            curLevel = matchLevel;
+            const nextSpec = getLevelPtSpec(curLevel);
+            curPt = nextSpec ? nextSpec.initPt : 0;
+          }
+        }
+
+        const spec = getLevelPtSpec(curLevel);
+        curPt += m.gradingScore;
+        if (spec) {
+          curPt = Math.max(0, Math.min(spec.maxPt, curPt));
+        }
+      }
+
+      levelId = curLevel;
+      currentPtRaw = curPt;
+      dateJst = tailMatches[tailMatches.length - 1]!.dateJst;
+    }
+  }
+
+  if (levelId === null) {
+    let chosenDaily: DailyStatsRecord | null = null;
+    if (latestMatch) {
+      for (let i = dailyStats.length - 1; i >= 0; i -= 1) {
+        const d = dailyStats[i]!;
+        if (d.dateJst === latestMatch.dateJst && d.modeId === latestMatch.modeId && d.stats.level) {
+          chosenDaily = d;
+          break;
+        }
+      }
+    }
+    if (!chosenDaily) {
+      for (let i = dailyStats.length - 1; i >= 0; i -= 1) {
+        const d = dailyStats[i]!;
+        if (d.stats.level) {
+          chosenDaily = d;
+          break;
+        }
+      }
+    }
+
+    levelId = chosenDaily?.stats.level?.id ?? null;
+    currentPtRaw = chosenDaily?.stats.level
+      ? chosenDaily.stats.level.score + chosenDaily.stats.level.delta
+      : null;
+    dateJst = latestMatch?.dateJst ?? chosenDaily?.dateJst ?? '';
+
+    if (latestMatch?.rawJson) {
+      const matchLevel = extractPlayerLevel(latestMatch.rawJson, playerId);
+      if (matchLevel !== null && levelId === null) {
+        levelId = matchLevel;
+      }
     }
   }
 

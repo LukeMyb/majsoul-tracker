@@ -349,6 +349,66 @@ export class TrackerRepository {
     return rows;
   }
 
+  getLatestMatchEndTimeForDayMode(
+    gameType: GameType,
+    dateJst: string,
+    modeId: ModeId,
+  ): number | null {
+    const row = this.db
+      .prepare(
+        'SELECT MAX(end_time) AS latest FROM matches WHERE game_type = ? AND date_jst = ? AND mode_id = ?',
+      )
+      .get(gameType, dateJst, modeId) as { latest: number | null } | undefined;
+    return row?.latest ?? null;
+  }
+
+  getStaleDailyStatsTargets(
+    gameType: GameType,
+    fromDateJst?: string,
+  ): Array<{
+    dateJst: string;
+    modeId: ModeId;
+    matchCount: number;
+    maxEndTime: number;
+    dailyMatchCount: number | null;
+    dailyUpdatedAt: string | null;
+  }> {
+    const params: unknown[] = [gameType];
+    let where = 'm.game_type = ?';
+    if (fromDateJst) {
+      where += ' AND m.date_jst >= ?';
+      params.push(fromDateJst);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT
+           m.date_jst AS dateJst,
+           m.mode_id AS modeId,
+           COUNT(*) AS matchCount,
+           MAX(m.end_time) AS maxEndTime,
+           MAX(d.match_count) AS dailyMatchCount,
+           MAX(d.updated_at) AS dailyUpdatedAt
+         FROM matches m
+         LEFT JOIN daily_stats d
+           ON d.game_type = m.game_type
+          AND d.date_jst = m.date_jst
+          AND d.mode_id = m.mode_id
+         WHERE ${where}
+         GROUP BY m.date_jst, m.mode_id
+         HAVING MAX(d.match_count) IS NULL OR MAX(d.match_count) < COUNT(*)
+         ORDER BY m.date_jst ASC, m.mode_id ASC`,
+      )
+      .all(...params) as Array<{
+      dateJst: string;
+      modeId: ModeId;
+      matchCount: number;
+      maxEndTime: number;
+      dailyMatchCount: number | null;
+      dailyUpdatedAt: string | null;
+    }>;
+    return rows;
+  }
+
   // --- daily_stats ---
 
   hasDailyStats(gameType: GameType, dateJst: string, modeId: ModeId): boolean {
@@ -358,6 +418,15 @@ export class TrackerRepository {
       )
       .get(gameType, dateJst, modeId) as { found: number } | undefined;
     return row !== undefined;
+  }
+
+  getDailyStatsMatchCount(gameType: GameType, dateJst: string, modeId: ModeId): number | null {
+    const row = this.db
+      .prepare(
+        'SELECT match_count AS matchCount FROM daily_stats WHERE game_type = ? AND date_jst = ? AND mode_id = ?',
+      )
+      .get(gameType, dateJst, modeId) as { matchCount: number } | undefined;
+    return row?.matchCount ?? null;
   }
 
   upsertDailyStats(input: DailyStatsUpsertInput): void {
