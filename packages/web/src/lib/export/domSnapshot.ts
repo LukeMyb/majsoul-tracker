@@ -1,4 +1,5 @@
 import * as echarts from 'echarts';
+import appIconUrl from '../../assets/app-icon-64.png?inline';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
 import { formatExportTimestampJst } from './filename.js';
 import { EXPORT_TAB_LABELS } from './types.js';
@@ -153,10 +154,11 @@ export function buildExportMetaHeader(
   const titleGroup = document.createElement('div');
   titleGroup.className = 'flex flex-wrap items-center gap-2.5';
 
-  const logo = document.createElement('span');
+  const logo = document.createElement('img');
+  logo.src = appIconUrl;
+  logo.alt = 'majsoul-tracker';
   logo.className =
-    'inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-xs font-bold text-emerald-400 ring-1 ring-emerald-500/30';
-  logo.textContent = '雀';
+    'h-7 w-7 shrink-0 rounded-lg object-cover shadow-sm ring-1 ring-white/15';
 
   const brand = document.createElement('span');
   brand.className = 'text-sm font-bold tracking-tight text-slate-100';

@@ -16,6 +16,7 @@ import type {
   PlayerSummary,
   SyncStatusResponse,
 } from '@majsoul-tracker/shared';
+import appIconUrl from '../assets/app-icon-64.png?inline';
 import { formatIsoToJst } from '../lib/format.js';
 import { getLevelColor } from '../lib/rankChart.js';
 
@@ -76,9 +77,11 @@ export function Header({
         {/* 左側: ロゴ + ルール切替タブ */}
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-sm font-bold text-emerald-400 ring-1 ring-emerald-500/30">
-              雀
-            </span>
+            <img
+              src={appIconUrl}
+              alt="majsoul-tracker"
+              className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-sm ring-1 ring-white/15"
+            />
             <div>
               <h1 className="text-base font-bold tracking-tight text-slate-100">
                 majsoul-tracker

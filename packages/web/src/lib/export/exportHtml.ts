@@ -1,3 +1,4 @@
+import appIconUrl from '../../assets/app-icon-64.png?inline';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
 import { prepareExportSnapshot } from './domSnapshot.js';
 import { buildExportFilename } from './filename.js';
@@ -65,6 +66,7 @@ export function buildStandaloneHtmlDocument(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/png" href="${appIconUrl}" />
   <title>${escapeHtml(title)}</title>
   <style>
 ${css}

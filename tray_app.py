@@ -11,13 +11,17 @@ from pathlib import Path
 import psutil
 import pystray
 from dotenv import load_dotenv
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 # プロジェクトルートのパスを確定
 BASE_DIR = Path(__file__).resolve().parent
 SERVER_DIR = BASE_DIR / "packages" / "server"
 WEB_DIR = BASE_DIR / "packages" / "web"
 BIN_DIR = BASE_DIR / "node_modules" / ".bin"
+TRAY_ICON_CANDIDATES = (
+    WEB_DIR / "public" / "pwa-512x512.png",
+    WEB_DIR / "public" / "favicon.png",
+)
 
 # .env を読み込んでホスト・ポート設定を取得
 load_dotenv(BASE_DIR / ".env")
@@ -59,29 +63,18 @@ def _load_japanese_bold_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.Im
     return ImageFont.load_default()
 
 
-def create_tray_icon(is_running: bool) -> Image.Image:
-    """
-    他のツールと一目で区別できる専用アイコン（白背景・枠なし・緑の「發」を全面配置）を描画する
-    - is_running=True : 白背景＋濃い鮮やかな緑の「發」を全面表示
-    - is_running=False: 白背景＋グレーの「發」＋右下にオレンジ色の一時停止バッジ
-    """
-    size = 64
+def _create_fallback_tray_icon(size: int, is_running: bool) -> Image.Image:
+    """アイコン画像が見つからない場合のフォールバック（「和」アイコン）を描画する"""
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # 1. 縦長の白背景（3:4 の麻雀牌比率・枠なし）
-    bg_color = (255, 255, 255, 255)
-    draw.rounded_rectangle(
-        [8, 0, size - 9, size - 1],
-        radius=8,
-        fill=bg_color,
-    )
+    bg_color = (165, 24, 30, 255) if is_running else (84, 84, 92, 255)
+    draw.rounded_rectangle([0, 0, size - 1, size - 1], radius=12, fill=bg_color)
 
-    # 2. 「發」を縦横比を保ったまま縦長背景に収まる最大サイズで中央描画
-    char = "發"
-    text_color = (24, 102, 62, 255) if is_running else (120, 120, 130, 255)
-    font = _load_japanese_bold_font(44)
-    bbox = draw.textbbox((0, 0), char, font=font, stroke_width=1)
+    char = "和"
+    text_color = (255, 224, 120, 255) if is_running else (210, 210, 218, 255)
+    font = _load_japanese_bold_font(42)
+    bbox = draw.textbbox((0, 0), char, font=font, stroke_width=2)
     text_w = bbox[2] - bbox[0]
     text_h = bbox[3] - bbox[1]
     x = (size - text_w) / 2 - bbox[0]
@@ -92,12 +85,43 @@ def create_tray_icon(is_running: bool) -> Image.Image:
         char,
         font=font,
         fill=text_color,
-        stroke_width=1,
-        stroke_fill=text_color,
+        stroke_width=2,
+        stroke_fill=(90, 20, 18, 255) if is_running else (50, 50, 56, 255),
     )
+    return img
 
-    # 3. 停止中のみ右下にオレンジ色の一時停止バッジを表示
+
+def create_tray_icon(is_running: bool) -> Image.Image:
+    """
+    赤ベース和柄＋グラデーション「和」の専用タスクトレイアイコンを生成する
+    - is_running=True : フルカラーの「和」アイコン
+    - is_running=False: 彩度を落とした「和」アイコン＋右下にオレンジ色の一時停止バッジ
+    """
+    size = 64
+    img: Image.Image | None = None
+
+    for candidate in TRAY_ICON_CANDIDATES:
+        if candidate.exists():
+            try:
+                with Image.open(candidate) as src:
+                    img = src.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+                break
+            except OSError:
+                continue
+
+    if img is None:
+        img = _create_fallback_tray_icon(size, is_running)
+    elif not is_running:
+        # 停止中は彩度と明度を落として稼働中と一目で区別できるようにする
+        r, g, b, alpha = img.split()
+        rgb = Image.merge("RGB", (r, g, b))
+        rgb = ImageEnhance.Color(rgb).enhance(0.18)
+        rgb = ImageEnhance.Brightness(rgb).enhance(0.85)
+        img = Image.merge("RGBA", (*rgb.split(), alpha))
+
+    # 停止中のみ右下にオレンジ色の一時停止バッジを表示
     if not is_running:
+        draw = ImageDraw.Draw(img)
         badge_bbox = [38, 38, 62, 62]
         draw.ellipse(badge_bbox, fill=(245, 158, 11, 255), outline=(255, 255, 255, 255), width=2)
         draw.rectangle([46, 45, 48, 55], fill=(24, 24, 27, 255))
