@@ -546,7 +546,7 @@ export function TrendsView({
   return (
     <div className="space-y-5">
       {/* ヘッダー */}
-      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#161b22] px-4 py-3">
+      <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-[#161b22] px-3 py-3 sm:px-4">
         <div>
           <h2 className="text-sm font-semibold text-slate-200">
             稼働・コンディション分析（{meta.label}）
@@ -555,7 +555,7 @@ export function TrendsView({
             対局ペース・着順内訳・時間帯・セッション継続傾向・連続対局数ごとのパフォーマンスを分析します（時刻はすべて JST）
           </p>
         </div>
-        <div className="inline-flex rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
+        <div className="inline-flex shrink-0 rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
           {(
             [
               { id: 'day', label: '日次' },
@@ -567,7 +567,7 @@ export function TrendsView({
               key={g.id}
               type="button"
               onClick={() => setGranularity(g.id)}
-              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+              className={`whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition ${
                 granularity === g.id
                   ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                   : 'text-slate-400 hover:text-slate-200'
@@ -596,44 +596,52 @@ export function TrendsView({
       ) : (
         <>
           {/* 稼働サマリー KPI */}
-          <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <div className="text-[11px] font-medium text-slate-400">総対局数 / 稼働日数</div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-xl font-bold text-slate-100 tabular-nums">
+          <section className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
+              <div className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                総対局数 / 稼働日数
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span className="whitespace-nowrap text-lg font-bold text-slate-100 tabular-nums sm:text-xl">
                   {formatInteger(summary.totalMatches)}戦
                 </span>
-                <span className="text-xs text-slate-400 tabular-nums">
+                <span className="whitespace-nowrap text-xs text-slate-400 tabular-nums">
                   ({formatInteger(summary.activeDays)}日)
                 </span>
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <div className="text-[11px] font-medium text-slate-400">稼働日あたり平均</div>
-              <div className="mt-1 text-xl font-bold text-sky-300 tabular-nums">
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
+              <div className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                稼働日あたり平均
+              </div>
+              <div className="mt-1 whitespace-nowrap text-lg font-bold text-sky-300 tabular-nums sm:text-xl">
                 {formatDecimal(summary.avgMatchesPerActiveDay, 1)}
                 <span className="ml-1 text-xs font-normal text-slate-400">戦 / 日</span>
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <div className="text-[11px] font-medium text-slate-400">1日最多対局</div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-xl font-bold text-emerald-300 tabular-nums">
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
+              <div className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                1日最多対局
+              </div>
+              <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                <span className="whitespace-nowrap text-lg font-bold text-emerald-300 tabular-nums sm:text-xl">
                   {formatInteger(summary.maxMatchesInDay)}戦
                 </span>
                 {summary.maxMatchesDate && (
-                  <span className="text-xs text-slate-400 tabular-nums">
+                  <span className="whitespace-nowrap text-[11px] text-slate-400 tabular-nums sm:text-xs">
                     ({summary.maxMatchesDate})
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <div className="text-[11px] font-medium text-slate-400">最長連続稼働</div>
-              <div className="mt-1 text-xl font-bold text-amber-300 tabular-nums">
+            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
+              <div className="whitespace-nowrap text-[11px] font-medium text-slate-400">
+                最長連続稼働
+              </div>
+              <div className="mt-1 whitespace-nowrap text-lg font-bold text-amber-300 tabular-nums sm:text-xl">
                 {formatInteger(summary.longestStreakDays)}
                 <span className="ml-1 text-xs font-normal text-slate-400">日連続</span>
               </div>
@@ -709,7 +717,7 @@ export function TrendsView({
                 return (
                   <div
                     key={slot.key}
-                    className={`rounded-lg border bg-slate-900/60 p-3 ${
+                    className={`rounded-lg border bg-slate-900/60 p-2.5 sm:p-3 ${
                       isBest
                         ? 'border-emerald-500/40'
                         : isWorst
@@ -718,33 +726,36 @@ export function TrendsView({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-medium text-slate-300">{slot.label}</span>
+                      <span className="truncate text-xs font-medium text-slate-300">
+                        {slot.label}
+                      </span>
                       {isBest && (
-                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                        <span className="shrink-0 whitespace-nowrap rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                           好調
                         </span>
                       )}
                       {isWorst && (
-                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
+                        <span className="shrink-0 whitespace-nowrap rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
                           注意
                         </span>
                       )}
                     </div>
-                    <div className="mt-1.5 flex items-baseline justify-between">
-                      <span className={`text-lg font-bold tabular-nums ${avgRankColor}`}>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-1">
+                      <span className={`whitespace-nowrap text-lg font-bold tabular-nums ${avgRankColor}`}>
                         {slot.avgRank !== null ? formatDecimal(slot.avgRank, 2) : '—'}
                       </span>
-                      <span className="text-xs text-slate-400 tabular-nums">
+                      <span className="whitespace-nowrap text-xs text-slate-400 tabular-nums">
                         {slot.matchCount}戦
                       </span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
-                      <span>
-                        1着 {formatPercent(slot.topRate, 0)} / ラス回避{' '}
-                        {formatPercent(slot.lastAvoidRate, 0)}
+                    <div className="mt-1 flex flex-col gap-0.5 text-[11px] text-slate-400 tabular-nums sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
+                      <span className="whitespace-nowrap">1着 {formatPercent(slot.topRate, 0)}</span>
+                      <span className="hidden text-slate-600 sm:inline">/</span>
+                      <span className="whitespace-nowrap">
+                        ラス回避 {formatPercent(slot.lastAvoidRate, 0)}
                       </span>
                     </div>
-                    <div className={`mt-0.5 text-[11px] font-medium tabular-nums ${ptColor}`}>
+                    <div className={`mt-0.5 whitespace-nowrap text-[11px] font-medium tabular-nums ${ptColor}`}>
                       {slot.matchCount > 0 ? `${formatSignedInteger(slot.totalGradingScore)} pt` : '—'}
                     </div>
                   </div>
@@ -762,9 +773,10 @@ export function TrendsView({
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-slate-300">
-                    セッション・メンタル分析（止めグセ ＆ 続行時成績）
+                    セッション・メンタル分析
+                    <span className="hidden sm:inline">（止めグセ ＆ 続行時成績）</span>
                   </h3>
-                  <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700 tabular-nums">
+                  <span className="whitespace-nowrap rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700 tabular-nums">
                     セッション判定: {data?.activity.sessionGapMinutes ?? 60}分以内
                   </span>
                 </div>
@@ -777,11 +789,17 @@ export function TrendsView({
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-800 text-[11px] text-slate-400">
-                        <th className="py-1.5 pr-2 font-medium">前戦</th>
-                        <th className="px-2 py-1.5 font-medium">継続率</th>
-                        <th className="px-2 py-1.5 text-right font-medium">ラス率</th>
-                        <th className="px-2 py-1.5 text-right font-medium">次戦平均</th>
-                        <th className="py-1.5 pl-2 text-right font-medium">合計pt</th>
+                        <th className="whitespace-nowrap py-1.5 pr-2 font-medium">前戦</th>
+                        <th className="whitespace-nowrap px-2 py-1.5 font-medium">継続率</th>
+                        <th className="whitespace-nowrap px-2 py-1.5 text-right font-medium">
+                          ラス率
+                        </th>
+                        <th className="whitespace-nowrap px-2 py-1.5 text-right font-medium">
+                          次戦平均
+                        </th>
+                        <th className="whitespace-nowrap py-1.5 pl-2 text-right font-medium">
+                          合計pt
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/70 tabular-nums">
@@ -813,16 +831,16 @@ export function TrendsView({
 
                         return (
                           <tr key={row.key}>
-                            <td className="py-2 pr-2">
+                            <td className="whitespace-nowrap py-2 pr-2">
                               <span
-                                className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
+                                className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
                               >
                                 {row.label}
                               </span>
                             </td>
-                            <td className="px-2 py-2">
-                              <div className="flex items-center gap-2">
-                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-800">
+                            <td className="whitespace-nowrap px-2 py-2">
+                              <div className="flex items-center gap-1.5 sm:gap-2">
+                                <div className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-slate-800 sm:block">
                                   <div
                                     className="h-full rounded-full bg-sky-400/80"
                                     style={{ width: `${continuePct}%` }}
@@ -836,13 +854,17 @@ export function TrendsView({
                                 </span>
                               </div>
                             </td>
-                            <td className={`px-2 py-2 text-right font-semibold ${lastRateColor}`}>
+                            <td
+                              className={`whitespace-nowrap px-2 py-2 text-right font-semibold ${lastRateColor}`}
+                            >
                               {formatPercent(row.lastRate, 1)}
                             </td>
-                            <td className={`px-2 py-2 text-right ${avgRankColor}`}>
+                            <td className={`whitespace-nowrap px-2 py-2 text-right ${avgRankColor}`}>
                               {row.avgRank !== null ? formatDecimal(row.avgRank, 2) : '—'}
                             </td>
-                            <td className={`py-2 pl-2 text-right font-medium ${ptColor}`}>
+                            <td
+                              className={`whitespace-nowrap py-2 pl-2 text-right font-medium ${ptColor}`}
+                            >
                               {row.matchCount > 0
                                 ? `${formatSignedInteger(row.totalGradingScore)}`
                                 : '—'}
@@ -881,38 +903,43 @@ export function TrendsView({
                     return (
                       <div
                         key={bal.key}
-                        className={`rounded-lg border bg-slate-900/60 p-3 ${
+                        className={`rounded-lg border bg-slate-900/60 p-2.5 sm:p-3 ${
                           isPlus ? 'border-emerald-500/25' : 'border-rose-500/25'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
-                            className={`text-[11px] font-semibold ${
+                            className={`truncate text-[11px] font-semibold ${
                               isPlus ? 'text-emerald-300' : 'text-rose-300'
                             }`}
                           >
                             {bal.label}
                           </span>
-                          <span className="text-[11px] text-slate-400 tabular-nums">
+                          <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-400 tabular-nums">
                             {bal.matchCount}戦
                           </span>
                         </div>
-                        <div className="mt-1.5 flex items-baseline justify-between">
-                          <div className="flex items-baseline gap-1.5">
+                        <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-0.5">
+                          <div className="flex items-baseline gap-1 whitespace-nowrap">
                             <span className="text-[10px] text-slate-400">ラス率</span>
-                            <span className={`text-lg font-bold tabular-nums ${lastRateColor}`}>
+                            <span className={`text-base font-bold tabular-nums sm:text-lg ${lastRateColor}`}>
                               {formatPercent(bal.lastRate, 1)}
                             </span>
                           </div>
-                          <span className={`text-[11px] font-medium tabular-nums ${ptColor}`}>
+                          <span className={`whitespace-nowrap text-[11px] font-medium tabular-nums ${ptColor}`}>
                             {bal.matchCount > 0
                               ? `${formatSignedInteger(bal.totalGradingScore)} pt`
                               : '—'}
                           </span>
                         </div>
-                        <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
-                          平均順位 {bal.avgRank !== null ? formatDecimal(bal.avgRank, 2) : '—'} /
-                          トップ率 {formatPercent(bal.topRate, 1)}
+                        <div className="mt-1 flex flex-col gap-0.5 text-[11px] text-slate-400 tabular-nums sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
+                          <span className="whitespace-nowrap">
+                            平均順位 {bal.avgRank !== null ? formatDecimal(bal.avgRank, 2) : '—'}
+                          </span>
+                          <span className="hidden text-slate-600 sm:inline">/</span>
+                          <span className="whitespace-nowrap">
+                            トップ率 {formatPercent(bal.topRate, 1)}
+                          </span>
                         </div>
                       </div>
                     );
@@ -924,12 +951,12 @@ export function TrendsView({
             {/* 右: 連続対局数別パフォーマンス（ラス率 / 平均順位 切替付き） */}
             <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-xs font-semibold text-slate-300">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="whitespace-nowrap text-xs font-semibold text-slate-300">
                     連続対局数別パフォーマンス
                   </h3>
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                    className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
                       data?.activity.sessionGapMode === 'auto'
                         ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
                         : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
@@ -939,7 +966,7 @@ export function TrendsView({
                     {data?.activity.sessionGapMinutes ?? 60}分以内
                   </span>
                 </div>
-                <div className="inline-flex rounded-lg bg-slate-900 p-0.5 ring-1 ring-slate-800">
+                <div className="inline-flex shrink-0 rounded-lg bg-slate-900 p-0.5 ring-1 ring-slate-800">
                   {(
                     [
                       { id: 'lastRate', label: 'ラス率' },
@@ -950,7 +977,7 @@ export function TrendsView({
                       key={m.id}
                       type="button"
                       onClick={() => setOrderMetric(m.id)}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                      className={`whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                         orderMetric === m.id
                           ? 'bg-slate-800 text-slate-100 shadow-sm'
                           : 'text-slate-400 hover:text-slate-200'

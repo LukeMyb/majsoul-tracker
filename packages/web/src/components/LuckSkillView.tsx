@@ -182,10 +182,12 @@ function FactorList({
   );
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-      <div className="mb-3 flex items-center justify-between">
+    <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 sm:p-4">
+      <div className="mb-3 flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between">
         <h3 className={`text-sm font-semibold ${accentClass}`}>{title}</h3>
-        <span className="text-[11px] text-slate-400">影響度の大きい順（実測 vs 基準）</span>
+        <span className="whitespace-nowrap text-[11px] text-slate-400">
+          影響度の大きい順（実測 vs 基準）
+        </span>
       </div>
 
       {factors.length === 0 ? (
@@ -197,16 +199,29 @@ function FactorList({
             const isPos = f.contribution >= 0;
             return (
               <div key={f.id} className="space-y-1">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-slate-200">{f.label}</span>
-                  <div className="flex items-center gap-2 tabular-nums">
-                    <span className="text-[11px] text-slate-400">
+                <div className="flex flex-col gap-0.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-slate-200">{f.label}</span>
+                    <span
+                      className={`min-w-[46px] shrink-0 whitespace-nowrap text-right font-semibold tabular-nums sm:hidden ${
+                        f.contribution > 0.4
+                          ? 'text-emerald-400'
+                          : f.contribution < -0.4
+                            ? 'text-rose-400'
+                            : 'text-slate-400'
+                      }`}
+                    >
+                      {formatSignedScore(f.contribution)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 tabular-nums sm:justify-end">
+                    <span className="whitespace-nowrap text-[11px] text-slate-400">
                       {formatContributionValue(f.actual, f.format)}
                       <span className="mx-1 text-slate-600">/</span>
                       基準 {formatContributionValue(f.baseline, f.format)}
                     </span>
                     <span
-                      className={`min-w-[46px] text-right font-semibold ${
+                      className={`hidden min-w-[46px] shrink-0 whitespace-nowrap text-right font-semibold sm:inline ${
                         f.contribution > 0.4
                           ? 'text-emerald-400'
                           : f.contribution < -0.4
@@ -693,8 +708,8 @@ export function LuckSkillView({
   return (
     <div className="space-y-4">
       {/* コントロールバー */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-3 sm:px-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-100">
               運・実力分析（{meta.label}）
@@ -706,17 +721,19 @@ export function LuckSkillView({
             </p>
           </div>
           {summary && (
-            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${confMeta.className}`}>
+            <span
+              className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium ${confMeta.className}`}
+            >
               {confMeta.label}
             </span>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
           {/* 基準切替トグル */}
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-slate-400">比較基準:</span>
-            <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-400">比較基準:</span>
+            <div className="inline-flex shrink-0 rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
               {(
                 [
                   ['room', '卓標準比'],
@@ -727,7 +744,7 @@ export function LuckSkillView({
                   key={mode}
                   type="button"
                   onClick={() => setBaselineMode(mode)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     baselineMode === mode
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-400 hover:text-slate-200'
@@ -740,9 +757,9 @@ export function LuckSkillView({
           </div>
 
           {/* 推移粒度切替 */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-slate-400">推移粒度:</span>
-            <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-400">推移粒度:</span>
+            <div className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
               {bucketMode === 'match'
                 ? (
                     [
@@ -757,7 +774,7 @@ export function LuckSkillView({
                       key={opt}
                       type="button"
                       onClick={() => setMatchStepOption(opt)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition ${
+                      className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium tabular-nums transition sm:px-2.5 ${
                         matchStepOption === opt
                           ? 'bg-sky-600 text-white'
                           : 'text-slate-400 hover:text-slate-200'
@@ -777,7 +794,7 @@ export function LuckSkillView({
                       key={g}
                       type="button"
                       onClick={() => setGranularity(g)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                         granularity === g
                           ? 'bg-sky-600 text-white'
                           : 'text-slate-400 hover:text-slate-200'
@@ -818,23 +835,27 @@ export function LuckSkillView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">実力・内容スコア</div>
-                  <div className="mt-0.5 text-lg font-bold tabular-nums text-sky-400">
+              <div className="grid w-full grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3 lg:w-auto">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 sm:px-3">
+                  <div className="whitespace-nowrap text-[11px] text-slate-400">
+                    実力・内容スコア
+                  </div>
+                  <div className="mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums text-sky-400">
                     {formatSignedScore(summary.skillScore)}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">運・展開スコア</div>
-                  <div className="mt-0.5 text-lg font-bold tabular-nums text-amber-400">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 sm:px-3">
+                  <div className="whitespace-nowrap text-[11px] text-slate-400">運・展開スコア</div>
+                  <div className="mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums text-amber-400">
                     {formatSignedScore(summary.luckScore)}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">順位運 (期待 - 実順位)</div>
+                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 sm:px-3">
+                  <div className="whitespace-nowrap text-[11px] text-slate-400">
+                    順位運<span className="hidden sm:inline"> (期待 - 実順位)</span>
+                  </div>
                   <div
-                    className={`mt-0.5 text-lg font-bold tabular-nums ${
+                    className={`mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums ${
                       summary.rankLuckDelta !== null && summary.rankLuckDelta > 0.03
                         ? 'text-emerald-400'
                         : summary.rankLuckDelta !== null && summary.rankLuckDelta < -0.03
@@ -846,17 +867,19 @@ export function LuckSkillView({
                       ? `${summary.rankLuckDelta > 0 ? '+' : ''}${summary.rankLuckDelta.toFixed(2)}`
                       : '-'}
                   </div>
-                  <div className="text-[10px] text-slate-500 tabular-nums">
+                  <div className="whitespace-nowrap text-[10px] text-slate-500 tabular-nums">
                     実 {formatDecimal(summary.actualAvgRank, 2)} / 期待{' '}
                     {formatDecimal(summary.expectedAvgRank, 2)}
                   </div>
                 </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
-                  <div className="text-[11px] text-slate-400">非立直放銃率</div>
-                  <div className="mt-0.5 text-lg font-bold tabular-nums text-slate-100">
+                <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-2 sm:px-3">
+                  <div className="whitespace-nowrap text-[11px] text-slate-400">非立直放銃率</div>
+                  <div className="mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums text-slate-100">
                     {formatPercent(summary.nonRiichiDealInRate)}
                   </div>
-                  <div className="text-[10px] text-slate-500">立直中の放銃を除外</div>
+                  <div className="whitespace-nowrap text-[10px] text-slate-500">
+                    立直中の放銃を除外
+                  </div>
                 </div>
               </div>
             </div>

@@ -80,68 +80,69 @@ export function Header({
         paddingRight: 'env(safe-area-inset-right, 0px)',
       }}
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-        {/* 左側: ロゴ + ルール切替タブ */}
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <img
-              src={appIconUrl}
-              alt="majsoul-tracker"
-              className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-sm ring-1 ring-white/15"
-            />
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-slate-100">
-                majsoul-tracker
-              </h1>
-              {currentRank ? (
-                <div
-                  className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums"
-                  title={
-                    currentRank.isKonten
-                      ? `現在段位: ${currentRank.levelLabel}`
-                      : `現在段位: ${currentRank.levelLabel} (${currentRank.currentPt.toLocaleString('ja-JP')} / ${currentRank.maxPt.toLocaleString('ja-JP')} pt・昇段まであと ${currentRank.remainingPt.toLocaleString('ja-JP')} pt)`
-                  }
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
+        {/* ロゴ + 段位 */}
+        <div className="order-1 flex min-w-0 items-center gap-2">
+          <img
+            src={appIconUrl}
+            alt="majsoul-tracker"
+            className="h-7 w-7 shrink-0 rounded-lg object-cover shadow-sm ring-1 ring-white/15 sm:h-8 sm:w-8"
+          />
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-bold tracking-tight text-slate-100 sm:text-base">
+              majsoul-tracker
+            </h1>
+            {currentRank ? (
+              <div
+                className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-[11px] tabular-nums"
+                title={
+                  currentRank.isKonten
+                    ? `現在段位: ${currentRank.levelLabel}`
+                    : `現在段位: ${currentRank.levelLabel} (${currentRank.currentPt.toLocaleString('ja-JP')} / ${currentRank.maxPt.toLocaleString('ja-JP')} pt・昇段まであと ${currentRank.remainingPt.toLocaleString('ja-JP')} pt)`
+                }
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: getLevelColor(currentRank.level) }}
+                />
+                <span
+                  className="font-semibold"
+                  style={{ color: getLevelColor(currentRank.level) }}
                 >
-                  <span
-                    className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: getLevelColor(currentRank.level) }}
-                  />
-                  <span
-                    className="font-semibold"
-                    style={{ color: getLevelColor(currentRank.level) }}
-                  >
-                    {currentRank.levelLabel}
-                  </span>
-                  {!currentRank.isKonten && (
-                    <>
-                      <span className="text-slate-300">
-                        {currentRank.currentPt.toLocaleString('ja-JP')}
-                        <span className="text-slate-500">
-                          /{currentRank.maxPt.toLocaleString('ja-JP')}pt
-                        </span>
+                  {currentRank.levelLabel}
+                </span>
+                {!currentRank.isKonten && (
+                  <>
+                    <span className="text-slate-300">
+                      {currentRank.currentPt.toLocaleString('ja-JP')}
+                      <span className="text-slate-500">
+                        /{currentRank.maxPt.toLocaleString('ja-JP')}pt
                       </span>
-                      <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-slate-800 sm:inline-block">
-                        <span
-                          className="block h-full rounded-full"
-                          style={{
-                            width: `${Math.round(currentRank.progress * 100)}%`,
-                            backgroundColor: getLevelColor(currentRank.level),
-                          }}
-                        />
-                      </span>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400">
-                  初期{GAME_TYPE_META[gameType].initialScore.toLocaleString()}点 / 基準平均順位{' '}
-                  {GAME_TYPE_META[gameType].baseAvgRank.toFixed(2)}
-                </p>
-              )}
-            </div>
+                    </span>
+                    <span className="hidden h-1.5 w-12 overflow-hidden rounded-full bg-slate-800 sm:inline-block">
+                      <span
+                        className="block h-full rounded-full"
+                        style={{
+                          width: `${Math.round(currentRank.progress * 100)}%`,
+                          backgroundColor: getLevelColor(currentRank.level),
+                        }}
+                      />
+                    </span>
+                  </>
+                )}
+              </div>
+            ) : (
+              <p className="truncate text-[11px] text-slate-400">
+                初期{GAME_TYPE_META[gameType].initialScore.toLocaleString()}点 / 基準{' '}
+                {GAME_TYPE_META[gameType].baseAvgRank.toFixed(2)}
+              </p>
+            )}
           </div>
+        </div>
 
-          <div className="inline-flex rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
+        {/* ルール切替 + プレイヤー切替 */}
+        <div className="order-3 flex w-full items-center gap-2 sm:w-auto lg:order-2">
+          <div className="inline-flex shrink-0 rounded-lg bg-slate-900 p-0.5 ring-1 ring-slate-800 sm:p-1">
             {(['pl3', 'pl4'] as const).map((gt) => {
               const active = gameType === gt;
               const enabled = enabledGameTypes.includes(gt);
@@ -150,7 +151,7 @@ export function Header({
                   key={gt}
                   type="button"
                   onClick={() => onChangeGameType(gt)}
-                  className={`rounded-md px-3 py-1 text-xs font-semibold transition ${
+                  className={`whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold transition sm:px-3 ${
                     active
                       ? gt === 'pl3'
                         ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40'
@@ -165,9 +166,9 @@ export function Header({
           </div>
 
           {players.length > 0 && (
-            <div className="inline-flex items-center gap-1">
+            <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-initial">
               <div
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
+                className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition sm:flex-initial ${
                   isViewingGuest
                     ? 'border-violet-500/60 bg-violet-500/15 text-violet-200'
                     : 'border-slate-700 bg-slate-900 text-slate-200'
@@ -188,7 +189,7 @@ export function Header({
                       onChangePlayer(nextId);
                     }
                   }}
-                  className="max-w-[200px] cursor-pointer bg-transparent pr-1 text-xs font-medium text-inherit outline-none [&>option]:bg-slate-900 [&>option]:text-slate-100"
+                  className="w-full min-w-0 cursor-pointer bg-transparent pr-1 text-xs font-medium text-inherit outline-none sm:max-w-[200px] [&>option]:bg-slate-900 [&>option]:text-slate-100"
                 >
                   {players.map((p) => (
                     <option key={p.playerId} value={p.playerId}>
@@ -200,8 +201,9 @@ export function Header({
               <button
                 type="button"
                 title="プレイヤー追加・管理"
+                aria-label="プレイヤー追加・管理"
                 onClick={onOpenPlayerManager}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-300 transition hover:border-violet-500/50 hover:text-violet-200"
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-300 transition hover:border-violet-500/50 hover:text-violet-200"
               >
                 <Users className="h-3.5 w-3.5" />
                 <span className="hidden md:inline">管理</span>
@@ -211,66 +213,72 @@ export function Header({
         </div>
 
         {/* 中央: 画面ナビゲーション */}
-        <nav className="flex items-center gap-1 rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
+        <nav className="order-4 grid w-full grid-cols-4 gap-1 rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800 sm:inline-flex sm:w-auto sm:items-center lg:order-3">
           <button
             type="button"
             onClick={() => onChangeTab('dashboard')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-medium transition sm:gap-1.5 sm:px-3 sm:text-xs ${
               activeTab === 'dashboard'
                 ? 'bg-slate-800 text-slate-100 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <BarChart3 className="h-3.5 w-3.5" />
-            ダッシュボード
+            <BarChart3 className="h-3.5 w-3.5 shrink-0" />
+            <span className="sm:hidden">戦績</span>
+            <span className="hidden sm:inline">ダッシュボード</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeTab('compare')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-medium transition sm:gap-1.5 sm:px-3 sm:text-xs ${
               activeTab === 'compare'
                 ? 'bg-slate-800 text-slate-100 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <GitCompareArrows className="h-3.5 w-3.5" />
-            期間比較
+            <GitCompareArrows className="h-3.5 w-3.5 shrink-0" />
+            <span className="sm:hidden">比較</span>
+            <span className="hidden sm:inline">期間比較</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeTab('trends')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-medium transition sm:gap-1.5 sm:px-3 sm:text-xs ${
               activeTab === 'trends'
                 ? 'bg-slate-800 text-slate-100 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Activity className="h-3.5 w-3.5" />
-            稼働・コンディション
+            <Activity className="h-3.5 w-3.5 shrink-0" />
+            <span className="sm:hidden">稼働</span>
+            <span className="hidden sm:inline">稼働・コンディション</span>
           </button>
           <button
             type="button"
             onClick={() => onChangeTab('luckSkill')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition ${
+            className={`inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11px] font-medium transition sm:gap-1.5 sm:px-3 sm:text-xs ${
               activeTab === 'luckSkill'
                 ? 'bg-slate-800 text-slate-100 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Scale className="h-3.5 w-3.5" />
-            運・実力分析
+            <Scale className="h-3.5 w-3.5 shrink-0" />
+            <span className="sm:hidden">運実力</span>
+            <span className="hidden sm:inline">運・実力分析</span>
           </button>
         </nav>
 
-        {/* 右側: マイルストーン + 同期ステータス */}
-        <div className="flex items-center gap-2">
+        {/* 右側: マイルストーン + エクスポート + 同期ステータス */}
+        <div className="order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-4">
           <button
             type="button"
             onClick={onOpenMilestones}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/50 hover:text-amber-200"
+            title="マイルストーン管理"
+            aria-label={`マイルストーン管理 (${milestoneCount}件)`}
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:border-amber-500/50 hover:text-amber-200 sm:gap-1.5 sm:px-3"
           >
-            <Flag className="h-3.5 w-3.5 text-amber-400" />
-            マイルストーン
+            <Flag className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span className="hidden sm:inline">マイルストーン</span>
             <span className="rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 tabular-nums">
               {milestoneCount}
             </span>
@@ -280,15 +288,16 @@ export function Header({
             type="button"
             onClick={onOpenExport}
             title="現在のタブの戦績を PNG / HTML でエクスポート"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-sky-500/50 hover:text-sky-200"
+            aria-label="エクスポート"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:border-sky-500/50 hover:text-sky-200 sm:px-3"
           >
-            <Download className="h-3.5 w-3.5 text-sky-400" />
-            エクスポート
+            <Download className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <span className="hidden sm:inline">エクスポート</span>
           </button>
 
-          <div className="hidden text-right text-[11px] leading-tight text-slate-400 sm:block">
-            <div>最終同期 ({GAME_TYPE_META[gameType].label})</div>
-            <div className="tabular-nums text-slate-300">
+          <div className="hidden text-right text-[11px] leading-tight text-slate-400 xl:block">
+            <div className="whitespace-nowrap">最終同期 ({GAME_TYPE_META[gameType].label})</div>
+            <div className="whitespace-nowrap tabular-nums text-slate-300">
               {formatIsoToJst(latestLog?.executedAt)}
             </div>
           </div>
@@ -297,10 +306,16 @@ export function Header({
             type="button"
             disabled={isSyncing || syncStatus?.isRunning}
             onClick={onTriggerSync}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+            title={
+              latestLog?.executedAt
+                ? `今すぐ同期（最終同期: ${formatIsoToJst(latestLog.executedAt)}）`
+                : '今すぐ同期'
+            }
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50 sm:gap-1.5 sm:px-3"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            {isSyncing ? '同期中...' : '今すぐ同期'}
+            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+            <span className="sm:hidden">{isSyncing ? '同期中' : '同期'}</span>
+            <span className="hidden sm:inline">{isSyncing ? '同期中...' : '今すぐ同期'}</span>
           </button>
         </div>
       </div>

@@ -833,17 +833,17 @@ export function CompareView({
   return (
     <div className="space-y-5">
       {/* 期間A / 期間B セレクタ */}
-      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-slate-200">
-              期間比較（Before / After）— {meta.label}
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
+        <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
+            <h2 className="whitespace-nowrap text-sm font-semibold text-slate-200">
+              期間比較<span className="hidden sm:inline">（Before / After）</span>— {meta.label}
             </h2>
-            <div className="inline-flex rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
+            <div className="inline-flex shrink-0 rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
               <button
                 type="button"
                 onClick={() => setCompareMode('date')}
-                className={`rounded px-2.5 py-0.5 text-[11px] font-medium transition ${
+                className={`whitespace-nowrap rounded px-2.5 py-0.5 text-[11px] font-medium transition ${
                   compareMode === 'date'
                     ? 'bg-slate-700 text-slate-100'
                     : 'text-slate-400 hover:text-slate-200'
@@ -854,7 +854,7 @@ export function CompareView({
               <button
                 type="button"
                 onClick={() => setCompareMode('count')}
-                className={`rounded px-2.5 py-0.5 text-[11px] font-medium transition ${
+                className={`whitespace-nowrap rounded px-2.5 py-0.5 text-[11px] font-medium transition ${
                   compareMode === 'count'
                     ? 'bg-slate-700 text-slate-100'
                     : 'text-slate-400 hover:text-slate-200'
@@ -866,8 +866,8 @@ export function CompareView({
           </div>
 
           {compareMode === 'date' ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap sm:overflow-visible">
                 {datePresets.map((preset) => {
                   const active =
                     fromA === preset.fromA &&
@@ -881,7 +881,7 @@ export function CompareView({
                       onClick={() =>
                         applyDatePreset(preset.fromA, preset.toA, preset.fromB, preset.toB)
                       }
-                      className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition ${
                         active
                           ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                           : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -894,15 +894,15 @@ export function CompareView({
               </div>
 
               {milestones.length > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <Flag className="h-3.5 w-3.5 text-amber-400" />
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Flag className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                   <select
                     aria-label="マイルストーン前後で比較"
                     value=""
                     onChange={(e) => {
                       if (e.target.value) applyMilestoneSplit(e.target.value);
                     }}
-                    className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none"
+                    className="w-full min-w-0 rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 text-xs text-amber-300 focus:border-amber-400 focus:outline-none sm:w-auto"
                   >
                     <option value="">マイルストーン前後で自動設定...</option>
                     {milestones.map((m) => (
@@ -915,7 +915,7 @@ export function CompareView({
               )}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap sm:overflow-visible">
               {(
                 [
                   { label: '直近50戦 vs 前50戦', b: 50, a: 50 },
@@ -934,7 +934,7 @@ export function CompareView({
                     key={preset.label}
                     type="button"
                     onClick={() => applyCountPreset(preset.b, preset.a)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                    className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition ${
                       active
                         ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                         : 'bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -957,19 +957,19 @@ export function CompareView({
               </span>
             </div>
             {compareMode === 'date' ? (
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2">
                 <input
                   type="date"
                   value={fromA}
                   onChange={(e) => setFromA(e.target.value)}
-                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
+                  className="w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
                 />
                 <span className="text-xs text-slate-500">〜</span>
                 <input
                   type="date"
                   value={toA}
                   onChange={(e) => setToA(e.target.value)}
-                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
+                  className="w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-sky-500 focus:outline-none"
                 />
               </div>
             ) : (
@@ -1037,19 +1037,19 @@ export function CompareView({
               </span>
             </div>
             {compareMode === 'date' ? (
-              <div className="flex items-center gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-2">
                 <input
                   type="date"
                   value={fromB}
                   onChange={(e) => setFromB(e.target.value)}
-                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+                  className="w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
                 />
                 <span className="text-xs text-slate-500">〜</span>
                 <input
                   type="date"
                   value={toB}
                   onChange={(e) => setToB(e.target.value)}
-                  className="w-full rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
+                  className="w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 tabular-nums focus:border-emerald-500 focus:outline-none"
                 />
               </div>
             ) : (
@@ -1241,25 +1241,40 @@ export function CompareView({
       ) : (
         <>
           {/* 基本戦績比較テーブル */}
-          <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+          <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
             <h3 className="mb-3 text-sm font-semibold text-slate-200">基本戦績の比較</h3>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="border-b border-slate-800 text-slate-400">
                   <tr>
-                    <th className="py-2 text-left font-medium">指標</th>
-                    <th className="py-2 text-right font-medium">期間 A (Before)</th>
-                    <th className="py-2 text-right font-medium">期間 B (After)</th>
-                    <th className="py-2 text-right font-medium">差分 (B - A)</th>
+                    <th className="whitespace-nowrap py-2 pr-3 text-left font-medium">指標</th>
+                    <th className="whitespace-nowrap px-2 py-2 text-right font-medium">
+                      <span className="sm:hidden">期間 A</span>
+                      <span className="hidden sm:inline">期間 A (Before)</span>
+                    </th>
+                    <th className="whitespace-nowrap px-2 py-2 text-right font-medium">
+                      <span className="sm:hidden">期間 B</span>
+                      <span className="hidden sm:inline">期間 B (After)</span>
+                    </th>
+                    <th className="whitespace-nowrap py-2 pl-2 text-right font-medium">
+                      <span className="sm:hidden">差分</span>
+                      <span className="hidden sm:inline">差分 (B - A)</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60 tabular-nums">
                   {basicRows.map((row) => (
                     <tr key={row.label} className="hover:bg-slate-800/30">
-                      <td className="py-2 text-slate-300">{row.label}</td>
-                      <td className="py-2 text-right text-slate-300">{row.a}</td>
-                      <td className="py-2 text-right font-medium text-slate-100">{row.b}</td>
-                      <td className={`py-2 text-right ${row.diffColor}`}>{row.diffText}</td>
+                      <td className="whitespace-nowrap py-2 pr-3 text-slate-300">{row.label}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right text-slate-300">
+                        {row.a}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-medium text-slate-100">
+                        {row.b}
+                      </td>
+                      <td className={`whitespace-nowrap py-2 pl-2 text-right ${row.diffColor}`}>
+                        {row.diffText}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1272,44 +1287,48 @@ export function CompareView({
             {EXTENDED_STAT_CATEGORIES.map((category) => (
               <div
                 key={category.id}
-                className="rounded-xl border border-slate-800 bg-[#161b22] p-4"
+                className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4"
               >
                 <h3 className="mb-3 border-b border-slate-800 pb-2 text-xs font-semibold text-slate-300">
                   {category.title}
                 </h3>
-                <table className="w-full text-xs">
-                  <thead className="text-[11px] text-slate-500">
-                    <tr>
-                      <th className="pb-1.5 text-left font-normal">指標</th>
-                      <th className="pb-1.5 text-right font-normal">A</th>
-                      <th className="pb-1.5 text-right font-normal">B</th>
-                      <th className="pb-1.5 text-right font-normal">差分</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/50 tabular-nums">
-                    {category.items.map((item) => {
-                      const valA = extA ? extA[item.key] : null;
-                      const valB = extB ? extB[item.key] : null;
-                      const diff = extDiff ? extDiff[item.key] : null;
-                      return (
-                        <tr key={item.key} className="hover:bg-slate-800/30">
-                          <td className="py-1.5 text-slate-400">{item.label}</td>
-                          <td className="py-1.5 text-right text-slate-300">
-                            {formatVal(valA, item.format)}
-                          </td>
-                          <td className="py-1.5 text-right font-medium text-slate-100">
-                            {formatVal(valB, item.format)}
-                          </td>
-                          <td
-                            className={`py-1.5 text-right ${getDiffColorClass(diff, item.better)}`}
-                          >
-                            {formatDiffVal(diff, item.format)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="text-[11px] text-slate-500">
+                      <tr>
+                        <th className="whitespace-nowrap pb-1.5 pr-2 text-left font-normal">指標</th>
+                        <th className="whitespace-nowrap px-2 pb-1.5 text-right font-normal">A</th>
+                        <th className="whitespace-nowrap px-2 pb-1.5 text-right font-normal">B</th>
+                        <th className="whitespace-nowrap pb-1.5 pl-2 text-right font-normal">差分</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/50 tabular-nums">
+                      {category.items.map((item) => {
+                        const valA = extA ? extA[item.key] : null;
+                        const valB = extB ? extB[item.key] : null;
+                        const diff = extDiff ? extDiff[item.key] : null;
+                        return (
+                          <tr key={item.key} className="hover:bg-slate-800/30">
+                            <td className="whitespace-nowrap py-1.5 pr-2 text-slate-400">
+                              {item.label}
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-1.5 text-right text-slate-300">
+                              {formatVal(valA, item.format)}
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-1.5 text-right font-medium text-slate-100">
+                              {formatVal(valB, item.format)}
+                            </td>
+                            <td
+                              className={`whitespace-nowrap py-1.5 pl-2 text-right ${getDiffColorClass(diff, item.better)}`}
+                            >
+                              {formatDiffVal(diff, item.format)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ))}
           </section>

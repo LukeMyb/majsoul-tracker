@@ -1172,29 +1172,29 @@ export function DashboardView({
   return (
     <div className="space-y-5">
       {/* 1. 基本戦績サマリー */}
-      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-200">
             基本戦績サマリー（{meta.label}）
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400 tabular-nums">
             {resolvedPeriodText && (
-              <span className="rounded bg-slate-900/90 px-2 py-0.5 text-[11px] text-slate-300 ring-1 ring-slate-800">
+              <span className="whitespace-nowrap rounded bg-slate-900/90 px-2 py-0.5 text-[11px] text-slate-300 ring-1 ring-slate-800">
                 {resolvedPeriodText}
               </span>
             )}
-            <span>
+            <span className="whitespace-nowrap">
               {basic?.matchCount ?? 0} 戦 / {extended?.roundCount ?? 0} 局
             </span>
           </div>
         </div>
 
         {/* KPI カード群 */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">平均順位</div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-2.5 sm:p-3">
+            <div className="whitespace-nowrap text-[11px] text-slate-400">平均順位</div>
             <div
-              className={`mt-1 text-xl font-bold tabular-nums ${
+              className={`mt-1 whitespace-nowrap text-lg font-bold tabular-nums sm:text-xl ${
                 basic?.avgRank !== null && basic?.avgRank !== undefined
                   ? basic.avgRank < meta.baseAvgRank
                     ? 'text-emerald-400'
@@ -1206,15 +1206,17 @@ export function DashboardView({
             >
               {formatDecimal(basic?.avgRank, 3)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500">
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-500">
               基準 {meta.baseAvgRank.toFixed(2)}
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">和銃差（和了−放銃）</div>
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-2.5 sm:p-3">
+            <div className="whitespace-nowrap text-[11px] text-slate-400">
+              和銃差<span className="hidden sm:inline">（和了−放銃）</span>
+            </div>
             <div
-              className={`mt-1 text-xl font-bold tabular-nums ${
+              className={`mt-1 whitespace-nowrap text-lg font-bold tabular-nums sm:text-xl ${
                 winDealInDiff === null
                   ? 'text-slate-400'
                   : winDealInDiff > 0
@@ -1226,47 +1228,47 @@ export function DashboardView({
             >
               {formatSignedPercent(winDealInDiff)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-500 tabular-nums">
               調整打点効率 {formatSignedInteger(extended?.netPointEfficiency)}
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">和了率</div>
-            <div className="mt-1 text-xl font-bold text-emerald-300 tabular-nums">
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-2.5 sm:p-3">
+            <div className="whitespace-nowrap text-[11px] text-slate-400">和了率</div>
+            <div className="mt-1 whitespace-nowrap text-lg font-bold text-emerald-300 tabular-nums sm:text-xl">
               {formatPercent(extended?.winRate)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-500 tabular-nums">
               平均打点 {formatInteger(extended?.avgWinScore)}
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">放銃率</div>
-            <div className="mt-1 text-xl font-bold text-rose-300 tabular-nums">
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-2.5 sm:p-3">
+            <div className="whitespace-nowrap text-[11px] text-slate-400">放銃率</div>
+            <div className="mt-1 whitespace-nowrap text-lg font-bold text-rose-300 tabular-nums sm:text-xl">
               {formatPercent(extended?.dealInRate)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-500 tabular-nums">
               平均放銃点 {formatInteger(extended?.avgDealInScore)}
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">立直率</div>
-            <div className="mt-1 text-xl font-bold text-sky-300 tabular-nums">
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-2.5 sm:p-3">
+            <div className="whitespace-nowrap text-[11px] text-slate-400">立直率</div>
+            <div className="mt-1 whitespace-nowrap text-lg font-bold text-sky-300 tabular-nums sm:text-xl">
               {formatPercent(extended?.riichiRate)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-500 tabular-nums">
               立直和了率 {formatPercent(extended?.riichiWinRate)}
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-3">
-            <div className="text-[11px] text-slate-400">副露率</div>
-            <div className="mt-1 text-xl font-bold text-violet-300 tabular-nums">
+          <div className="rounded-lg border border-slate-800/80 bg-[#0d1117] p-2.5 sm:p-3">
+            <div className="whitespace-nowrap text-[11px] text-slate-400">副露率</div>
+            <div className="mt-1 whitespace-nowrap text-lg font-bold text-violet-300 tabular-nums sm:text-xl">
               {formatPercent(extended?.callRate)}
             </div>
-            <div className="mt-0.5 text-[10px] text-slate-500 tabular-nums">
+            <div className="mt-0.5 whitespace-nowrap text-[10px] text-slate-500 tabular-nums">
               副露後和了率 {formatPercent(extended?.callWinRate)}
             </div>
           </div>
@@ -1296,11 +1298,11 @@ export function DashboardView({
 
               return (
                 <>
-                  <div className="mb-2.5 grid grid-cols-[44px_1fr_112px] items-center gap-3 text-xs">
+                  <div className="mb-2.5 grid grid-cols-[40px_1fr_92px] items-center gap-2 text-xs sm:grid-cols-[44px_1fr_112px] sm:gap-3">
                     <span className="whitespace-nowrap font-medium text-slate-300">着順分布</span>
                     <div className="relative h-5">
                       <div
-                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded bg-slate-800/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-600/80 tabular-nums"
+                        className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded bg-slate-800/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-200 ring-1 ring-slate-600/80 tabular-nums"
                         style={{ left: `${evenLeft}%` }}
                         title={`均等基準 ${evenPct.toFixed(1)}%`}
                       >
@@ -1310,7 +1312,7 @@ export function DashboardView({
                     <div className="flex justify-end">
                       <span
                         title={`${meta.playerCount === 3 ? '連対率（ラス回避率）' : '連対率（1-2位率）'}: 基準 ${(rentaiBase * 100).toFixed(1)}%`}
-                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold tabular-nums ${rentaiBadgeClass}`}
+                        className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums sm:px-2 ${rentaiBadgeClass}`}
                       >
                         <span className="font-normal opacity-85">連対</span>
                         <span>{formatPercent(rentaiRate)}</span>
@@ -1320,7 +1322,7 @@ export function DashboardView({
 
                   <div className="relative">
                     {/* 均等基準の連続ガイドライン（全着順バーを貫通） */}
-                    <div className="pointer-events-none absolute inset-0 grid grid-cols-[44px_1fr_112px] gap-3">
+                    <div className="pointer-events-none absolute inset-0 grid grid-cols-[40px_1fr_92px] gap-2 sm:grid-cols-[44px_1fr_112px] sm:gap-3">
                       <div />
                       <div className="relative">
                         <div
@@ -1337,9 +1339,12 @@ export function DashboardView({
                         const pct = rate !== null ? rate * 100 : 0;
                         const barWidth = scaleMax > 0 ? Math.min(100, (pct / scaleMax) * 100) : 0;
                         return (
-                          <div key={idx} className="grid grid-cols-[44px_1fr_112px] items-center gap-3">
+                          <div
+                            key={idx}
+                            className="grid grid-cols-[40px_1fr_92px] items-center gap-2 sm:grid-cols-[44px_1fr_112px] sm:gap-3"
+                          >
                             <span
-                              className={`inline-flex justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
+                              className={`inline-flex justify-center whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(idx + 1, meta.playerCount)}`}
                             >
                               {idx + 1}位
                             </span>
@@ -1350,9 +1355,9 @@ export function DashboardView({
                                 className="h-full rounded-r transition-all duration-300"
                               />
                             </div>
-                            <div className="text-right text-xs tabular-nums">
+                            <div className="whitespace-nowrap text-right text-xs tabular-nums">
                               <span className="font-semibold text-slate-100">{formatPercent(rate)}</span>
-                              <span className="ml-1.5 text-[11px] text-slate-400">({cnt})</span>
+                              <span className="ml-1 text-[11px] text-slate-400 sm:ml-1.5">({cnt})</span>
                             </div>
                           </div>
                         );
@@ -1463,21 +1468,25 @@ export function DashboardView({
                           style={{ width: `${curPct}%`, backgroundColor: curColor }}
                         />
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums">
-                        <span className="text-slate-400">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] tabular-nums">
+                        <span className="whitespace-nowrap text-slate-400">
                           {curPct}%・あと {currentRank.remainingPt.toLocaleString('ja-JP')} pt
                         </span>
                         {currentRank.remainingPt === 0 ? (
-                          <span className="font-medium text-emerald-300">昇段ライン到達</span>
+                          <span className="whitespace-nowrap font-medium text-emerald-300">
+                            昇段ライン到達
+                          </span>
                         ) : matchesToPromote !== null ? (
                           <span
-                            className="font-medium text-emerald-300"
+                            className="whitespace-nowrap font-medium text-emerald-300"
                             title={`選択期間の期待値（${formatSignedDecimal(expPt, 1)} pt/${matchUnit}）が続いた場合の昇段見込み`}
                           >
                             昇段まで約 {matchesToPromote.toLocaleString('ja-JP')} {matchUnit}
                           </span>
                         ) : expPt !== null && expPt <= 0 ? (
-                          <span className="text-slate-500">現在ペースでは昇段圏外</span>
+                          <span className="whitespace-nowrap text-slate-500">
+                            現在ペースでは昇段圏外
+                          </span>
                         ) : null}
                       </div>
                     </div>
@@ -1485,9 +1494,9 @@ export function DashboardView({
                 </div>
 
                 {/* 下段: 安定段位 & 1戦あたりpt期待値（バーなしフラット2列） */}
-                <div className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-800/80 pt-2.5">
-                  <div title={stableTooltip || undefined}>
-                    <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-slate-800/80 pt-2.5 sm:gap-3">
+                  <div className="min-w-0" title={stableTooltip || undefined}>
+                    <div className="flex items-center gap-1 whitespace-nowrap text-[11px] text-slate-400">
                       <span>安定段位</span>
                       {rankPerf?.isLowSample && rankPerf.stableRankLabel && (
                         <span
@@ -1498,9 +1507,9 @@ export function DashboardView({
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
+                    <div className="mt-0.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
                       <span
-                        className="text-base font-bold tabular-nums"
+                        className="whitespace-nowrap text-base font-bold tabular-nums"
                         style={{ color: stableColor }}
                       >
                         {rankPerf?.stableRankLabel ?? '—'}
@@ -1508,38 +1517,38 @@ export function DashboardView({
                       {rankPerf?.nextStableRankLabel &&
                         stableProgressPct !== null &&
                         rankPerf.stableRankLabel !== '雀士1未満' && (
-                          <span className="text-[10px] text-slate-400 tabular-nums">
+                          <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
                             {stableProgressPct}% → {rankPerf.nextStableRankLabel}
                           </span>
                         )}
                       {rankPerf?.isNoLast && (
-                        <span className="text-[10px] text-slate-500">ラス0回</span>
+                        <span className="whitespace-nowrap text-[10px] text-slate-500">ラス0回</span>
                       )}
                       {rankPerf?.stableRankLabel === '魂天' &&
                         !rankPerf.isNoLast &&
                         rankPerf.stableRankCurrentPt !== null && (
-                          <span className="text-[10px] text-slate-400 tabular-nums">
+                          <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
                             聖3基準 {formatSignedDecimal(rankPerf.stableRankCurrentPt, 1)}pt
                           </span>
                         )}
                     </div>
                   </div>
 
-                  <div className="border-l border-slate-800/80 pl-3">
+                  <div className="min-w-0 border-l border-slate-800/80 pl-2.5 sm:pl-3">
                     <div className="flex items-center justify-between gap-1 text-[11px] text-slate-400">
-                      <span>pt期待値 / 戦</span>
+                      <span className="shrink-0 whitespace-nowrap">pt期待値 / 戦</span>
                       {rankPerf?.referenceModeLabel && (
                         <span
                           title="対象期間内で直近に打った卓のルールを基準に算出しています"
-                          className="truncate text-[10px] text-slate-500"
+                          className="min-w-0 truncate text-[10px] text-slate-500"
                         >
                           {rankPerf.referenceModeLabel}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+                    <div className="mt-0.5 flex flex-col gap-0.5 tabular-nums sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
                       <span
-                        className={`text-base font-bold ${
+                        className={`whitespace-nowrap text-base font-bold ${
                           expPt === null
                             ? 'text-slate-400'
                             : expPt > 0
@@ -1552,7 +1561,7 @@ export function DashboardView({
                         {expPt !== null ? `${formatSignedDecimal(expPt, 1)} pt` : '—'}
                       </span>
                       {rankPerf?.referenceLevelLabel && (
-                        <span className="text-[10px] text-slate-500">
+                        <span className="whitespace-nowrap text-[10px] text-slate-500">
                           {rankPerf.referenceLevelLabel}換算
                         </span>
                       )}
@@ -1570,27 +1579,33 @@ export function DashboardView({
         {[
           {
             id: 'win',
-            title: '和了内訳（立直・副露・ダマ）',
+            title: '和了内訳',
+            titleSuffix: '（立直・副露・ダマ）',
             emptyText: '対象期間の和了データがありません',
             data: winBreakdown,
           },
           {
             id: 'dealin',
-            title: '放銃相手内訳（立直・副露・ダマ）',
+            title: '放銃相手内訳',
+            titleSuffix: '（立直・副露・ダマ）',
             emptyText: '対象期間の放銃データがありません',
             data: dealInBreakdown,
           },
           {
             id: 'dealin-self',
             title: '放銃時の自分の状態',
+            titleSuffix: '',
             emptyText: '対象期間の放銃データがありません',
             data: dealInSelfStateBreakdown,
           },
-        ].map(({ id, title, emptyText, data }) => (
-          <div key={id} className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
+        ].map(({ id, title, titleSuffix, emptyText, data }) => (
+          <div key={id} className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-200">{title}</h2>
-              <span className="text-xs text-slate-400 tabular-nums">
+              <h2 className="text-sm font-semibold text-slate-200">
+                {title}
+                {titleSuffix && <span className="hidden sm:inline">{titleSuffix}</span>}
+              </h2>
+              <span className="shrink-0 whitespace-nowrap text-xs text-slate-400 tabular-nums">
                 計 {formatInteger(data.total)} 回
               </span>
             </div>
@@ -1609,14 +1624,14 @@ export function DashboardView({
                     return (
                       <div key={slice.label} className="space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-2 font-medium text-slate-200">
+                          <span className="inline-flex min-w-0 items-center gap-2 font-medium text-slate-200">
                             <span
-                              className="h-2.5 w-2.5 rounded-full"
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: slice.color }}
                             />
-                            {slice.label}
+                            <span className="truncate">{slice.label}</span>
                           </span>
-                          <span className="tabular-nums">
+                          <span className="shrink-0 whitespace-nowrap tabular-nums">
                             <span className="font-semibold text-slate-100">
                               {formatPercent(ratio, 1)}
                             </span>
@@ -1642,21 +1657,21 @@ export function DashboardView({
       </section>
 
       {/* 3. 順位・ポイント推移グラフ (ECharts) */}
-      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-slate-200">
+      <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4">
+        <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
+            <h2 className="whitespace-nowrap text-sm font-semibold text-slate-200">
               {chartMode === 'rank'
                 ? '順位推移・移動平均'
                 : chartMode === 'pt'
                   ? '累積段位pt推移'
                   : '段位推移'}
             </h2>
-            <div className="inline-flex rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
+            <div className="inline-flex shrink-0 rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
               <button
                 type="button"
                 onClick={() => setChartMode('rank')}
-                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${
                   chartMode === 'rank' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
                 }`}
               >
@@ -1665,7 +1680,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => setChartMode('pt')}
-                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${
                   chartMode === 'pt' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
                 }`}
               >
@@ -1674,7 +1689,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => setChartMode('rankProgress')}
-                className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${
                   chartMode === 'rankProgress' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
                 }`}
               >
@@ -1684,13 +1699,13 @@ export function DashboardView({
           </div>
 
           {chartMode === 'rank' ? (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:overflow-visible">
               {(['ma20', 'ma50', 'ma100'] as const).map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => setMaWindow(w)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                     maWindow === w
                       ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                       : 'bg-slate-900 text-slate-400 hover:text-slate-200'
@@ -1703,36 +1718,42 @@ export function DashboardView({
                 type="button"
                 onClick={() => setShowDateMilestones((v) => !v)}
                 title="30日以上対局が空いた箇所に区切り線を表示します"
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   showDateMilestones
                     ? 'bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                日付マイルストーン ({dateGapMilestones.length})
+                <span className="sm:hidden">日付区切り ({dateGapMilestones.length})</span>
+                <span className="hidden sm:inline">
+                  日付マイルストーン ({dateGapMilestones.length})
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowStyleShifts((v) => !v)}
                 title="副露率・立直率・非立直放銃率などから推測した打ち方の変化点・一時的変化期間の表示を切り替えます"
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   showStyleShifts
                     ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Sparkles className="h-3 w-3" />
-                打ち方変化サジェスト ({styleShiftSuggestions.length})
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span className="sm:hidden">変化点 ({styleShiftSuggestions.length})</span>
+                <span className="hidden sm:inline">
+                  打ち方変化サジェスト ({styleShiftSuggestions.length})
+                </span>
               </button>
             </div>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:gap-2 sm:overflow-visible">
               {presentRankTiers.length > 0 && (
                 <div className="hidden items-center gap-2 text-[11px] sm:flex">
                   {presentRankTiers.map((tier) => (
                     <span
                       key={tier.label}
-                      className="inline-flex items-center gap-1 text-slate-300"
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-slate-300"
                     >
                       <span
                         className="h-2 w-2 rounded-full"
@@ -1745,11 +1766,11 @@ export function DashboardView({
               )}
               {showRankMilestones && rankMilestones.length > 0 && (
                 <div className="hidden items-center gap-2 border-l border-slate-700/80 pl-2 text-[11px] sm:flex">
-                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-emerald-300">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     ↑昇段
                   </span>
-                  <span className="inline-flex items-center gap-1 text-rose-300">
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap text-rose-300">
                     <span className="h-2 w-2 rounded-full bg-rose-500" />
                     ↓降段
                   </span>
@@ -1759,37 +1780,46 @@ export function DashboardView({
                 type="button"
                 onClick={() => setShowDateMilestones((v) => !v)}
                 title="30日以上対局が空いた箇所に区切り線を表示します"
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   showDateMilestones
                     ? 'bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-500/40'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                日付マイルストーン ({dateGapMilestones.length})
+                <span className="sm:hidden">日付区切り ({dateGapMilestones.length})</span>
+                <span className="hidden sm:inline">
+                  日付マイルストーン ({dateGapMilestones.length})
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowRankMilestones((v) => !v)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   showRankMilestones
                     ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                段位マイルストーン ({rankMilestones.length})
+                <span className="sm:hidden">昇降段 ({rankMilestones.length})</span>
+                <span className="hidden sm:inline">
+                  段位マイルストーン ({rankMilestones.length})
+                </span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowStyleShifts((v) => !v)}
                 title="副露率・立直率・非立直放銃率などから推測した打ち方の変化点・一時的変化期間の表示を切り替えます"
-                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition ${
                   showStyleShifts
                     ? 'bg-cyan-500/20 text-cyan-300 ring-1 ring-cyan-500/40'
                     : 'bg-slate-900 text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <Sparkles className="h-3 w-3" />
-                打ち方変化サジェスト ({styleShiftSuggestions.length})
+                <Sparkles className="h-3 w-3 shrink-0" />
+                <span className="sm:hidden">変化点 ({styleShiftSuggestions.length})</span>
+                <span className="hidden sm:inline">
+                  打ち方変化サジェスト ({styleShiftSuggestions.length})
+                </span>
               </button>
             </div>
           )}
@@ -1925,11 +1955,13 @@ export function DashboardView({
 
         {showStyleShifts && styleShifts && (
           <div className="mt-3 rounded-lg border border-cyan-500/25 bg-[#0d1117]/90 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>打ち方変化サジェスト</span>
-                <span className="font-normal text-slate-400">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-semibold text-cyan-300">
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  <span>打ち方変化サジェスト</span>
+                </span>
+                <span className="text-[11px] font-normal text-slate-400">
                   （副露率・立直率・非立直放銃率などの統計的変化から推測）
                 </span>
               </div>
@@ -1937,7 +1969,7 @@ export function DashboardView({
                 type="button"
                 onClick={() => setShowStyleShifts(false)}
                 data-export-ignore
-                className="text-[11px] text-slate-400 transition hover:text-slate-200"
+                className="shrink-0 whitespace-nowrap text-[11px] text-slate-400 transition hover:text-slate-200"
               >
                 非表示にする
               </button>
@@ -2059,9 +2091,9 @@ export function DashboardView({
                           <button
                             type="button"
                             onClick={() => onCompareStyleShift(s)}
-                            className="inline-flex items-center gap-1 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[11px] font-medium text-cyan-200 transition hover:bg-cyan-500/25"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2 py-1 text-[11px] font-medium text-cyan-200 transition hover:bg-cyan-500/25"
                           >
-                            <ArrowLeftRight className="h-3 w-3" />
+                            <ArrowLeftRight className="h-3 w-3 shrink-0" />
                             {isShift ? '前後を比較' : '通常期と比較'}
                           </button>
                         )}
@@ -2069,9 +2101,9 @@ export function DashboardView({
                           <button
                             type="button"
                             onClick={() => onApplyDateRange(s.afterFrom, s.afterTo)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-slate-100"
                           >
-                            <CalendarRange className="h-3 w-3" />
+                            <CalendarRange className="h-3 w-3 shrink-0" />
                             この期間で絞り込む
                           </button>
                         )}
@@ -2080,7 +2112,7 @@ export function DashboardView({
                             type="button"
                             disabled={isSaving || isSaved}
                             onClick={() => void handleRegisterStyleShiftMilestone(s)}
-                            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition ${
                               isSaved
                                 ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
                                 : 'border border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20 disabled:opacity-50'
@@ -2088,12 +2120,12 @@ export function DashboardView({
                           >
                             {isSaved ? (
                               <>
-                                <Check className="h-3 w-3" />
+                                <Check className="h-3 w-3 shrink-0" />
                                 マイルストーン登録済
                               </>
                             ) : (
                               <>
-                                <Flag className="h-3 w-3" />
+                                <Flag className="h-3 w-3 shrink-0" />
                                 {isSaving ? '登録中...' : 'マイルストーン登録'}
                               </>
                             )}
@@ -2238,9 +2270,9 @@ export function DashboardView({
                 {category.items.map((item) => {
                   const val = extended ? extended[item.key] : null;
                   return (
-                    <div key={item.key} className="flex items-center justify-between py-1.5">
+                    <div key={item.key} className="flex items-center justify-between gap-2 py-1.5">
                       <dt className="text-slate-400">{item.label}</dt>
-                      <dd className="font-semibold text-slate-100 tabular-nums">
+                      <dd className="shrink-0 whitespace-nowrap font-semibold text-slate-100 tabular-nums">
                         {formatMetric(val, item.format)}
                       </dd>
                     </div>
@@ -2255,15 +2287,15 @@ export function DashboardView({
       {/* 4. 対局履歴テーブル */}
       <section
         data-export-section="match-history"
-        className="rounded-xl border border-slate-800 bg-[#161b22] p-4"
+        className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-4"
       >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-200">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="whitespace-nowrap text-sm font-semibold text-slate-200">
             対局履歴（全 {totalMatches} 戦）
           </h2>
           <div
             data-export-ignore
-            className="flex items-center gap-2 text-xs text-slate-400 tabular-nums"
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-slate-400 tabular-nums"
           >
             <span>
               {currentPage} / {totalPages} ページ
@@ -2291,12 +2323,17 @@ export function DashboardView({
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-800 text-slate-400">
               <tr>
-                <th className="py-2 pr-4 font-medium">日時 (JST)</th>
-                <th className="py-2 pr-4 font-medium">卓</th>
-                <th className="py-2 pr-4 font-medium">順位</th>
-                <th className="py-2 pr-4 text-right font-medium">素点</th>
-                <th className="py-2 pr-4 text-right font-medium">段位pt</th>
-                <th data-export-sensitive="paifu" className="py-2 text-right font-medium">
+                <th className="whitespace-nowrap py-2 pr-3 font-medium sm:pr-4">日時 (JST)</th>
+                <th className="whitespace-nowrap py-2 pr-3 font-medium sm:pr-4">卓</th>
+                <th className="whitespace-nowrap py-2 pr-3 font-medium sm:pr-4">順位</th>
+                <th className="whitespace-nowrap py-2 pr-3 text-right font-medium sm:pr-4">素点</th>
+                <th className="whitespace-nowrap py-2 pr-3 text-right font-medium sm:pr-4">
+                  段位pt
+                </th>
+                <th
+                  data-export-sensitive="paifu"
+                  className="whitespace-nowrap py-2 text-right font-medium"
+                >
                   牌譜
                 </th>
               </tr>
@@ -2304,24 +2341,28 @@ export function DashboardView({
             <tbody className="divide-y divide-slate-800/60 tabular-nums">
               {(matches?.items ?? []).map((m) => (
                 <tr key={m.uuid} className="hover:bg-slate-800/40">
-                  <td className="py-2 pr-4 text-slate-300">{formatJstDateTime(m.startTime)}</td>
-                  <td className="py-2 pr-4 text-slate-300">{m.modeLabel}</td>
-                  <td className="py-2 pr-4">
+                  <td className="whitespace-nowrap py-2 pr-3 text-slate-300 sm:pr-4">
+                    {formatJstDateTime(m.startTime)}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-3 text-slate-300 sm:pr-4">
+                    {m.modeLabel}
+                  </td>
+                  <td className="whitespace-nowrap py-2 pr-3 sm:pr-4">
                     <span
-                      className={`inline-flex rounded px-2 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(m.rank, meta.playerCount)}`}
+                      className={`inline-flex whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(m.rank, meta.playerCount)}`}
                     >
                       {m.rank}位
                     </span>
                   </td>
                   <td
-                    className={`py-2 pr-4 text-right font-medium ${
+                    className={`whitespace-nowrap py-2 pr-3 text-right font-medium sm:pr-4 ${
                       m.score < 0 ? 'text-rose-400' : 'text-slate-100'
                     }`}
                   >
                     {m.score.toLocaleString('ja-JP')}
                   </td>
                   <td
-                    className={`py-2 pr-4 text-right font-medium ${
+                    className={`whitespace-nowrap py-2 pr-3 text-right font-medium sm:pr-4 ${
                       m.gradingScore > 0
                         ? 'text-emerald-400'
                         : m.gradingScore < 0
@@ -2331,15 +2372,18 @@ export function DashboardView({
                   >
                     {formatSignedInteger(m.gradingScore)}
                   </td>
-                  <td data-export-sensitive="paifu" className="py-2 text-right">
+                  <td
+                    data-export-sensitive="paifu"
+                    className="whitespace-nowrap py-2 text-right"
+                  >
                     <a
                       href={m.paifuUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-300 hover:underline"
+                      className="inline-flex items-center gap-1 whitespace-nowrap text-sky-400 hover:text-sky-300 hover:underline"
                     >
                       開く
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="h-3 w-3 shrink-0" />
                     </a>
                   </td>
                 </tr>
