@@ -386,6 +386,125 @@ describe('server REST API', () => {
 
     const badRes = await app.request('/api/luck-skill?gameType=pl3&baseline=invalid');
     expect(badRes.status).toBe(400);
+
+    const badBucketMode = await app.request('/api/luck-skill?gameType=pl3&bucketMode=invalid');
+    expect(badBucketMode.status).toBe(400);
+
+    const badMatchStep = await app.request(
+      '/api/luck-skill?gameType=pl3&bucketMode=match&matchStep=0',
+    );
+    expect(badMatchStep.status).toBe(400);
+  });
+
+  it('GET /api/luck-skill supports match-count bucketing when bucketMode=match', async () => {
+    const app = makeApp();
+
+    // 2026-11-12 に 3 戦追加して合計 5 戦（11/01:1戦, 11/10:1戦, 11/12:3戦）にする
+    repo.upsertMatches([
+      {
+        uuid: 'ls-3',
+        gameType: 'pl3',
+        startTime: 1700300100,
+        endTime: 1700300900,
+        dateJst: '2026-11-12',
+        modeId: 24,
+        rank: 1,
+        score: 48000,
+        gradingScore: 180,
+        rawJson: '{}',
+      },
+      {
+        uuid: 'ls-4',
+        gameType: 'pl3',
+        startTime: 1700301100,
+        endTime: 1700301900,
+        dateJst: '2026-11-12',
+        modeId: 24,
+        rank: 2,
+        score: 34000,
+        gradingScore: 0,
+        rawJson: '{}',
+      },
+      {
+        uuid: 'ls-5',
+        gameType: 'pl3',
+        startTime: 1700302100,
+        endTime: 1700302900,
+        dateJst: '2026-11-12',
+        modeId: 24,
+        rank: 3,
+        score: 12000,
+        gradingScore: -190,
+        rawJson: '{}',
+      },
+    ]);
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2026-11-12',
+      modeId: 24,
+      matchCount: 3,
+      roundCount: 30,
+      statsJson: JSON.stringify({
+        count: 3,
+        rank_rates: [1 / 3, 1 / 3, 1 / 3],
+        rank_avg_score: [48000, 34000, 12000],
+        avg_rank: 2,
+        negative_rate: 0,
+        id: 106886568,
+      }),
+      extendedStatsJson: JSON.stringify({
+        count: 30,
+        和牌率: 0.3,
+        放铳率: 0.15,
+        立直率: 0.25,
+        副露率: 0.2,
+        平均打点: 6500,
+      }),
+      updatedAt: '2026-11-12T12:00:00.000Z',
+    });
+
+    // matchStep=2 指定: 1-2戦 (2戦), 3-4戦 (2戦), 5戦 (1戦)
+    const stepRes = await app.request(
+      '/api/luck-skill?gameType=pl3&recent=5&bucketMode=match&matchStep=2&baseline=room',
+    );
+    expect(stepRes.status).toBe(200);
+    const stepBody = (await stepRes.json()) as LuckSkillResponse;
+    expect(stepBody.bucketMode).toBe('match');
+    expect(stepBody.matchStep).toBe(2);
+    expect(stepBody.points).toHaveLength(3);
+    expect(stepBody.points.map((p) => p.bucket)).toEqual(['2戦', '4戦', '5戦']);
+    expect(stepBody.points[0]).toMatchObject({
+      startMatchIndex: 1,
+      endMatchIndex: 2,
+      matchCount: 2,
+      roundCount: 20,
+      startDateJst: '2026-11-01',
+      endDateJst: '2026-11-10',
+    });
+    expect(stepBody.points[1]).toMatchObject({
+      startMatchIndex: 3,
+      endMatchIndex: 4,
+      matchCount: 2,
+      roundCount: 20,
+      startDateJst: '2026-11-12',
+      endDateJst: '2026-11-12',
+    });
+    expect(stepBody.points[2]).toMatchObject({
+      startMatchIndex: 5,
+      endMatchIndex: 5,
+      matchCount: 1,
+      roundCount: 10,
+      startDateJst: '2026-11-12',
+      endDateJst: '2026-11-12',
+    });
+
+    // matchStep 省略時は自動刻み（5戦 -> 1戦刻み）
+    const autoRes = await app.request('/api/luck-skill?gameType=pl3&bucketMode=match');
+    expect(autoRes.status).toBe(200);
+    const autoBody = (await autoRes.json()) as LuckSkillResponse;
+    expect(autoBody.bucketMode).toBe('match');
+    expect(autoBody.matchStep).toBe(1);
+    expect(autoBody.points.map((p) => p.bucket)).toEqual(['1戦', '2戦', '3戦', '4戦', '5戦']);
   });
 
   it('GET /api/style-shifts returns detection result for current period', async () => {

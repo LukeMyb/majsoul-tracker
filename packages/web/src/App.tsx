@@ -929,6 +929,7 @@ export default function App() {
             <LuckSkillView
               playerId={activePlayerId}
               gameType={gameType}
+              rangeMode={luckSkillRange.rangeMode}
               from={luckSkillFrom}
               to={luckSkillTo}
               recent={luckSkillRecent}

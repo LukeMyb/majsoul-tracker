@@ -7,6 +7,8 @@ import type { PlayerExtendedStats } from './schemas.js';
 
 export type AnalysisBaselineMode = 'room' | 'self';
 
+export type LuckSkillBucketMode = 'date' | 'match';
+
 export type AnalysisQuadrant =
   | 'neutral'
   | 'dominant'
@@ -61,6 +63,14 @@ export interface LuckSkillTrendPoint {
   readonly luckScore: number | null;
   readonly avgRank: number | null;
   readonly netPointEfficiency: number | null;
+  /** 試合数バケット時の開始戦目（1始まり） */
+  readonly startMatchIndex?: number;
+  /** 試合数バケット時の終了戦目（1始まり） */
+  readonly endMatchIndex?: number;
+  /** バケット内の開始日 (YYYY-MM-DD, JST) */
+  readonly startDateJst?: string;
+  /** バケット内の終了日 (YYYY-MM-DD, JST) */
+  readonly endDateJst?: string;
 }
 
 export interface LuckSkillResponse {
@@ -73,6 +83,8 @@ export interface LuckSkillResponse {
   readonly baselineMatchCount: number;
   readonly baselineRoundCount: number;
   readonly granularity: TrendGranularity;
+  readonly bucketMode: LuckSkillBucketMode;
+  readonly matchStep: number | null;
   readonly neutralThreshold: number;
   readonly summary: LuckSkillSnapshot;
   readonly points: readonly LuckSkillTrendPoint[];

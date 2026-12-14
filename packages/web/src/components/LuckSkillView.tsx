@@ -7,7 +7,9 @@ import type {
   AnalysisQuadrant,
   ContributionFormat,
   GameType,
+  LuckSkillBucketMode,
   LuckSkillResponse,
+  LuckSkillTrendPoint,
   MetricContribution,
   Milestone,
   ModeId,
@@ -22,13 +24,18 @@ import {
 } from '../lib/format.js';
 import { createEnumParser, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
+import type { RangeMode } from './GlobalFilters.js';
+
+type MatchStepOption = 'auto' | '5' | '10' | '20' | '50';
 
 const parseGranularity = createEnumParser(['day', 'week', 'month'] as const);
+const parseMatchStepOption = createEnumParser(['auto', '5', '10', '20', '50'] as const);
 const parseBaseline = createEnumParser(['room', 'self'] as const);
 
 interface LuckSkillViewProps {
   readonly playerId: number | null;
   readonly gameType: GameType;
+  readonly rangeMode?: RangeMode;
   readonly from: string;
   readonly to: string;
   readonly recent: number | null;
@@ -132,13 +139,32 @@ function formatSignedScore(v: number): string {
   return v > 0 ? `+${fixed}` : fixed;
 }
 
+function formatPointLabel(pt: LuckSkillTrendPoint): string {
+  if (pt.startMatchIndex !== undefined && pt.endMatchIndex !== undefined) {
+    return pt.startMatchIndex === pt.endMatchIndex
+      ? `${pt.endMatchIndex}戦目`
+      : `${pt.startMatchIndex}〜${pt.endMatchIndex}戦目`;
+  }
+  return pt.bucket;
+}
+
 function resolveMilestoneBucketIndex(
-  buckets: readonly string[],
+  points: readonly LuckSkillTrendPoint[],
   dateJst: string,
+  bucketMode: LuckSkillBucketMode,
   granularity: TrendGranularity,
 ): number {
+  if (points.length === 0) return -1;
+  if (bucketMode === 'match') {
+    const firstStart = points[0]?.startDateJst;
+    const lastEnd = points[points.length - 1]?.endDateJst;
+    if (!firstStart || !lastEnd || dateJst < firstStart || dateJst > lastEnd) {
+      return -1;
+    }
+    return points.findIndex((p) => (p.endDateJst ?? '') >= dateJst);
+  }
   const targetKey = granularity === 'month' ? dateJst.slice(0, 7) : dateJst;
-  return buckets.findIndex((b) => b >= targetKey);
+  return points.findIndex((p) => p.bucket >= targetKey);
 }
 
 function FactorList({
@@ -217,6 +243,7 @@ function FactorList({
 export function LuckSkillView({
   playerId,
   gameType,
+  rangeMode = 'date',
   from,
   to,
   recent,
@@ -230,6 +257,11 @@ export function LuckSkillView({
     'day',
     parseGranularity,
   );
+  const [matchStepOption, setMatchStepOption] = usePersistedState<MatchStepOption>(
+    'luckSkill.matchStep',
+    'auto',
+    parseMatchStepOption,
+  );
   const [baselineMode, setBaselineMode] = usePersistedState<AnalysisBaselineMode>(
     'luckSkill.baseline',
     'room',
@@ -238,6 +270,9 @@ export function LuckSkillView({
   const [data, setData] = useState<LuckSkillResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const bucketMode: LuckSkillBucketMode = rangeMode === 'count' ? 'match' : 'date';
+  const requestedMatchStep = matchStepOption === 'auto' ? null : Number(matchStepOption);
 
   useEffect(() => {
     let cancelled = false;
@@ -250,6 +285,8 @@ export function LuckSkillView({
       skip,
       modeIds: selectedModes,
       granularity,
+      bucketMode,
+      matchStep: requestedMatchStep,
       baseline: baselineMode,
     })
       .then((res) => {
@@ -276,6 +313,8 @@ export function LuckSkillView({
     skip,
     selectedModes,
     granularity,
+    bucketMode,
+    requestedMatchStep,
     baselineMode,
     refreshTick,
   ]);
@@ -294,7 +333,7 @@ export function LuckSkillView({
     const trailPoints = points
       .filter((p) => p.skillScore !== null && p.luckScore !== null)
       .map((p) => ({
-        name: p.bucket,
+        name: formatPointLabel(p),
         value: [p.skillScore!, p.luckScore!, p.matchCount, p.roundCount],
       }));
 
@@ -511,9 +550,10 @@ export function LuckSkillView({
     };
 
     const buckets = points.map((p) => p.bucket);
+    const effectiveBucketMode: LuckSkillBucketMode = data?.bucketMode ?? bucketMode;
     const milestoneLines = milestones
       .map((ms) => {
-        const idx = resolveMilestoneBucketIndex(buckets, ms.dateJst, granularity);
+        const idx = resolveMilestoneBucketIndex(points, ms.dateJst, effectiveBucketMode, granularity);
         if (idx === -1) return null;
         return {
           xAxis: buckets[idx]!,
@@ -552,8 +592,15 @@ export function LuckSkillView({
           const idx = first?.dataIndex ?? -1;
           const pt = points[idx];
           if (!pt) return '';
+          const header = `${formatPointLabel(pt)} (${pt.matchCount}戦 / ${pt.roundCount}局)`;
+          const dateLine =
+            pt.startDateJst && pt.endDateJst
+              ? pt.startDateJst === pt.endDateJst
+                ? `<div style="color:#94a3b8;font-size:11px;margin-bottom:4px;">日付: ${pt.startDateJst}</div>`
+                : `<div style="color:#94a3b8;font-size:11px;margin-bottom:4px;">期間: ${pt.startDateJst} 〜 ${pt.endDateJst}</div>`
+              : '';
           return [
-            `<div style="font-weight:600;margin-bottom:4px;">${pt.bucket} (${pt.matchCount}戦 / ${pt.roundCount}局)</div>`,
+            `<div style="font-weight:600;${dateLine ? 'margin-bottom:2px;' : 'margin-bottom:4px;'}">${header}</div>${dateLine}`,
             `実力・内容スコア: <b style="color:#38bdf8">${pt.skillScore !== null ? formatSignedScore(pt.skillScore) : '-'}</b>`,
             `運・展開スコア: <b style="color:#f59e0b">${pt.luckScore !== null ? formatSignedScore(pt.luckScore) : '-'}</b>`,
             `平均順位: ${pt.avgRank !== null ? pt.avgRank.toFixed(2) : '-'} / 調整打点効率: ${pt.netPointEfficiency !== null ? formatSignedInteger(pt.netPointEfficiency) : '-'}`,
@@ -620,7 +667,7 @@ export function LuckSkillView({
     };
 
     return { quadrantOption, trendOption };
-  }, [data, granularity, milestones]);
+  }, [data, bucketMode, granularity, milestones]);
 
   if (loading && !data) {
     return (
@@ -696,26 +743,49 @@ export function LuckSkillView({
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] text-slate-400">推移粒度:</span>
             <div className="inline-flex rounded-lg bg-slate-950 p-1 ring-1 ring-slate-800">
-              {(
-                [
-                  ['day', '日次'],
-                  ['week', '週次'],
-                  ['month', '月次'],
-                ] as const
-              ).map(([g, label]) => (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => setGranularity(g)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    granularity === g
-                      ? 'bg-sky-600 text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              {bucketMode === 'match'
+                ? (
+                    [
+                      ['auto', '自動'],
+                      ['5', '5戦'],
+                      ['10', '10戦'],
+                      ['20', '20戦'],
+                      ['50', '50戦'],
+                    ] as const
+                  ).map(([opt, label]) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setMatchStepOption(opt)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition ${
+                        matchStepOption === opt
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))
+                : (
+                    [
+                      ['day', '日次'],
+                      ['week', '週次'],
+                      ['month', '月次'],
+                    ] as const
+                  ).map(([g, label]) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setGranularity(g)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        granularity === g
+                          ? 'bg-sky-600 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
             </div>
           </div>
         </div>
@@ -801,8 +871,11 @@ export function LuckSkillView({
                     運 × 実力 4象限マップ
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    中央の塗りつぶし（±{data.neutralThreshold}）は安定圏。灰色の点は期間内の各
-                    {granularity === 'day' ? '日' : granularity === 'week' ? '週' : '月'}。
+                    中央の塗りつぶし（±{data.neutralThreshold}）は安定圏。灰色の点は期間内の
+                    {data.bucketMode === 'match'
+                      ? `各${data.matchStep ?? ''}戦区間`
+                      : `各${granularity === 'day' ? '日' : granularity === 'week' ? '週' : '月'}`}
+                    。
                   </p>
                 </div>
               </div>
@@ -816,7 +889,10 @@ export function LuckSkillView({
                     実力スコア・運スコア 推移
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    帯（±{data.neutralThreshold}）が安定圏。2本の乖離から好不調の原因を追跡できます。
+                    帯（±{data.neutralThreshold}）が安定圏。
+                    {data.bucketMode === 'match' && data.matchStep
+                      ? `${data.matchStep}戦ごとの推移から好不調の原因を追跡できます。`
+                      : '2本の乖離から好不調の原因を追跡できます。'}
                   </p>
                 </div>
               </div>

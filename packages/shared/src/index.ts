@@ -134,6 +134,7 @@ export type {
   AnalysisQuadrant,
   ContributionFormat,
   LuckSkillBaseline,
+  LuckSkillBucketMode,
   LuckSkillResponse,
   LuckSkillSnapshot,
   LuckSkillTrendPoint,

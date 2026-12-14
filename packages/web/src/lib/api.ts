@@ -5,6 +5,7 @@ import type {
   ConfigResponse,
   CurrentJobResponse,
   GameType,
+  LuckSkillBucketMode,
   LuckSkillResponse,
   MatchesResponse,
   Milestone,
@@ -171,6 +172,8 @@ export function fetchLuckSkill(params: {
   skip?: number | null;
   modeIds?: readonly ModeId[];
   granularity: TrendGranularity;
+  bucketMode?: LuckSkillBucketMode;
+  matchStep?: number | null;
   baseline: AnalysisBaselineMode;
 }): Promise<LuckSkillResponse> {
   const qs = buildSearchParams({
@@ -182,6 +185,11 @@ export function fetchLuckSkill(params: {
     skip: params.recent && params.skip && params.skip > 0 ? params.skip : undefined,
     modes: params.modeIds && params.modeIds.length > 0 ? params.modeIds.join(',') : undefined,
     granularity: params.granularity,
+    bucketMode: params.bucketMode,
+    matchStep:
+      params.bucketMode === 'match' && params.matchStep && params.matchStep > 0
+        ? params.matchStep
+        : undefined,
     baseline: params.baseline,
   });
   return requestJson<LuckSkillResponse>(`/api/luck-skill${qs}`);

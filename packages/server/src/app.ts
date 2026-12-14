@@ -31,6 +31,7 @@ import type {
   CurrentRankStatus,
   DailyStatsRecord,
   GameType,
+  LuckSkillBucketMode,
   LuckSkillResponse,
   LuckSkillTrendPoint,
   MatchesResponse,
@@ -323,6 +324,16 @@ function parseModesParam(
     }
   }
   return { ok: true, value: modeIds };
+}
+
+function resolveAutoMatchStep(totalMatches: number): number {
+  if (totalMatches <= 5) return 1;
+  if (totalMatches <= 15) return 3;
+  if (totalMatches <= 30) return 5;
+  if (totalMatches <= 120) return 10;
+  if (totalMatches <= 300) return 20;
+  if (totalMatches <= 700) return 50;
+  return 100;
 }
 
 function getBucketKey(dateJst: string, granularity: TrendGranularity): string {
@@ -1233,6 +1244,18 @@ export function createApp(deps: ServerDependencies): Hono {
     }
     const granularity: TrendGranularity = rawGranularity;
 
+    const rawBucketMode = c.req.query('bucketMode') ?? 'date';
+    if (rawBucketMode !== 'date' && rawBucketMode !== 'match') {
+      return c.json(
+        { error: `不正な bucketMode です: "${rawBucketMode}" (date | match)` },
+        400,
+      );
+    }
+    const bucketMode: LuckSkillBucketMode = rawBucketMode;
+
+    const matchStep = parseIntRangeParam(c.req.query('matchStep'), 'matchStep', 1);
+    if (!matchStep.ok) return c.json({ error: matchStep.error }, 400);
+
     const rawBaseline = c.req.query('baseline') ?? 'room';
     if (rawBaseline !== 'room' && rawBaseline !== 'self') {
       return c.json(
@@ -1280,50 +1303,112 @@ export function createApp(deps: ServerDependencies): Hono {
     const summaryExt = aggregateExtendedStatsForAnalysis(resolved.extendedStatsList);
     const summary = computeLuckSkillSnapshot(gt.value, summaryBasic, summaryExt, baseline);
 
-    const bucketMap = new Map<
-      string,
-      { matches: MatchRecord[]; stats: PlayerExtendedStats[] }
-    >();
+    let effectiveMatchStep: number | null = null;
+    let points: LuckSkillTrendPoint[] = [];
 
-    for (const m of resolved.ascMatches) {
-      const key = getBucketKey(m.dateJst, granularity);
-      let entry = bucketMap.get(key);
-      if (!entry) {
-        entry = { matches: [], stats: [] };
-        bucketMap.set(key, entry);
+    if (bucketMode === 'match') {
+      effectiveMatchStep = matchStep.value ?? resolveAutoMatchStep(resolved.ascMatches.length);
+      const dailyByKey = new Map<string, DailyStatsRecord>();
+      for (const d of resolved.dailyStats) {
+        dailyByKey.set(`${d.dateJst}#${d.modeId}`, d);
       }
-      entry.matches.push(m);
-    }
-
-    for (let i = 0; i < resolved.dailyStats.length; i += 1) {
-      const d = resolved.dailyStats[i]!;
-      const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
-      const key = getBucketKey(d.dateJst, granularity);
-      let entry = bucketMap.get(key);
-      if (!entry) {
-        entry = { matches: [], stats: [] };
-        bucketMap.set(key, entry);
+      const selectedTotalByKey = new Map<string, number>();
+      for (const m of resolved.ascMatches) {
+        const key = `${m.dateJst}#${m.modeId}`;
+        selectedTotalByKey.set(key, (selectedTotalByKey.get(key) ?? 0) + 1);
       }
-      entry.stats.push(extStat);
-    }
 
-    const sortedKeys = [...bucketMap.keys()].sort((a, b) => a.localeCompare(b));
-    const points: LuckSkillTrendPoint[] = sortedKeys.map((bucket) => {
-      const entry = bucketMap.get(bucket)!;
-      const basic = aggregateMatches(gt.value, entry.matches);
-      const ext = aggregateExtendedStatsForAnalysis(entry.stats);
-      const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
-      const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
-      return {
-        bucket,
-        matchCount: basic.matchCount,
-        roundCount: ext.roundCount,
-        skillScore: snap ? snap.skillScore : null,
-        luckScore: snap ? snap.luckScore : null,
-        avgRank: basic.avgRank,
-        netPointEfficiency: ext.netPointEfficiency,
-      };
-    });
+      for (let offset = 0; offset < resolved.ascMatches.length; offset += effectiveMatchStep) {
+        const chunk = resolved.ascMatches.slice(offset, offset + effectiveMatchStep);
+        const startMatchIndex = offset + 1;
+        const endMatchIndex = offset + chunk.length;
+        const chunkCountByKey = new Map<string, number>();
+        for (const m of chunk) {
+          const key = `${m.dateJst}#${m.modeId}`;
+          chunkCountByKey.set(key, (chunkCountByKey.get(key) ?? 0) + 1);
+        }
+
+        const chunkExtStats: PlayerExtendedStats[] = [];
+        for (const [key, cnt] of chunkCountByKey.entries()) {
+          const d = dailyByKey.get(key);
+          if (!d || d.extendedStats.count <= 0) continue;
+          const denom = Math.max(d.matchCount, selectedTotalByKey.get(key) ?? 0);
+          if (denom <= 0) continue;
+          const ratio = cnt / denom;
+          const scaledCount =
+            ratio >= 1
+              ? d.extendedStats.count
+              : Math.max(1, Math.round(d.extendedStats.count * ratio));
+          chunkExtStats.push({
+            ...d.extendedStats,
+            count: scaledCount,
+          });
+        }
+
+        const basic = aggregateMatches(gt.value, chunk);
+        const ext = aggregateExtendedStatsForAnalysis(chunkExtStats);
+        const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
+        const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
+        points.push({
+          bucket: `${endMatchIndex}戦`,
+          matchCount: basic.matchCount,
+          roundCount: ext.roundCount,
+          skillScore: snap ? snap.skillScore : null,
+          luckScore: snap ? snap.luckScore : null,
+          avgRank: basic.avgRank,
+          netPointEfficiency: ext.netPointEfficiency,
+          startMatchIndex,
+          endMatchIndex,
+          startDateJst: chunk[0]!.dateJst,
+          endDateJst: chunk[chunk.length - 1]!.dateJst,
+        });
+      }
+    } else {
+      const bucketMap = new Map<
+        string,
+        { matches: MatchRecord[]; stats: PlayerExtendedStats[] }
+      >();
+
+      for (const m of resolved.ascMatches) {
+        const key = getBucketKey(m.dateJst, granularity);
+        let entry = bucketMap.get(key);
+        if (!entry) {
+          entry = { matches: [], stats: [] };
+          bucketMap.set(key, entry);
+        }
+        entry.matches.push(m);
+      }
+
+      for (let i = 0; i < resolved.dailyStats.length; i += 1) {
+        const d = resolved.dailyStats[i]!;
+        const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
+        const key = getBucketKey(d.dateJst, granularity);
+        let entry = bucketMap.get(key);
+        if (!entry) {
+          entry = { matches: [], stats: [] };
+          bucketMap.set(key, entry);
+        }
+        entry.stats.push(extStat);
+      }
+
+      const sortedKeys = [...bucketMap.keys()].sort((a, b) => a.localeCompare(b));
+      points = sortedKeys.map((bucket) => {
+        const entry = bucketMap.get(bucket)!;
+        const basic = aggregateMatches(gt.value, entry.matches);
+        const ext = aggregateExtendedStatsForAnalysis(entry.stats);
+        const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
+        const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
+        return {
+          bucket,
+          matchCount: basic.matchCount,
+          roundCount: ext.roundCount,
+          skillScore: snap ? snap.skillScore : null,
+          luckScore: snap ? snap.luckScore : null,
+          avgRank: basic.avgRank,
+          netPointEfficiency: ext.netPointEfficiency,
+        };
+      });
+    }
 
     const response: LuckSkillResponse = {
       gameType: gt.value,
@@ -1335,6 +1420,8 @@ export function createApp(deps: ServerDependencies): Hono {
       baselineMatchCount,
       baselineRoundCount,
       granularity,
+      bucketMode,
+      matchStep: effectiveMatchStep,
       neutralThreshold: NEUTRAL_SCORE_THRESHOLD,
       summary,
       points,
