@@ -132,6 +132,10 @@ export function ExportModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      style={{
+        paddingTop: 'calc(1rem + env(safe-area-inset-top, 0px))',
+        paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))',
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           handleClose();

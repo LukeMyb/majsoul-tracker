@@ -749,6 +749,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0d1117] text-slate-100">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 bg-[#0d1117]"
+        style={{ height: 'env(safe-area-inset-top, 0px)' }}
+      />
       <Header
         players={players}
         activePlayerId={activePlayer?.playerId ?? null}
@@ -772,7 +777,14 @@ export default function App() {
         onTriggerSync={handleTriggerSync}
       />
 
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
+      <main
+        className="mx-auto max-w-7xl space-y-4 py-5"
+        style={{
+          paddingLeft: 'calc(1rem + env(safe-area-inset-left, 0px))',
+          paddingRight: 'calc(1rem + env(safe-area-inset-right, 0px))',
+          paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom, 0px))',
+        }}
+      >
         {activeJob && (
           <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-100">
             <div className="flex flex-wrap items-center justify-between gap-2">

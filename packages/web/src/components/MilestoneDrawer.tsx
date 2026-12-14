@@ -114,7 +114,14 @@ export function MilestoneDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-[#0d1117] shadow-2xl">
+      <div
+        className="flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-[#0d1117] shadow-2xl"
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+          paddingRight: 'env(safe-area-inset-right, 0px)',
+        }}
+      >
         {/* ヘッダー */}
         <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
           <div className="flex items-center gap-2">

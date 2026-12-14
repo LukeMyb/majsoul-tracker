@@ -72,7 +72,14 @@ export function Header({
   const isViewingGuest = activePlayer !== null && !activePlayer.isSelf;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0d1117]/95 backdrop-blur">
+    <header
+      className="sticky -top-px z-30 border-b border-slate-800 bg-[#0d1117]/95 backdrop-blur"
+      style={{
+        paddingTop: 'calc(env(safe-area-inset-top, 0px) + 1px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)',
+      }}
+    >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
         {/* 左側: ロゴ + ルール切替タブ */}
         <div className="flex items-center gap-4">
