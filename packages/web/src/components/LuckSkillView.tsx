@@ -22,6 +22,7 @@ import {
   formatPercent,
   formatSignedInteger,
 } from '../lib/format.js';
+import { scopedStorageKey } from '../lib/filterScope.js';
 import { createEnumParser, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 import type { RangeMode } from './GlobalFilters.js';
@@ -42,6 +43,7 @@ interface LuckSkillViewProps {
   readonly skip?: number | null;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
+  readonly storageScopeKey?: string;
   readonly refreshTick?: number;
 }
 
@@ -265,22 +267,26 @@ export function LuckSkillView({
   skip = null,
   selectedModes,
   milestones,
+  storageScopeKey = '',
   refreshTick = 0,
 }: LuckSkillViewProps) {
   const [granularity, setGranularity] = usePersistedState<TrendGranularity>(
-    'luckSkill.granularity',
+    scopedStorageKey('luckSkill.granularity', storageScopeKey),
     'day',
     parseGranularity,
+    { fallbackKey: 'luckSkill.granularity' },
   );
   const [matchStepOption, setMatchStepOption] = usePersistedState<MatchStepOption>(
-    'luckSkill.matchStep',
+    scopedStorageKey('luckSkill.matchStep', storageScopeKey),
     'auto',
     parseMatchStepOption,
+    { fallbackKey: 'luckSkill.matchStep' },
   );
   const [baselineMode, setBaselineMode] = usePersistedState<AnalysisBaselineMode>(
-    'luckSkill.baseline',
+    scopedStorageKey('luckSkill.baseline', storageScopeKey),
     'room',
     parseBaseline,
+    { fallbackKey: 'luckSkill.baseline' },
   );
   const [data, setData] = useState<LuckSkillResponse | null>(null);
   const [loading, setLoading] = useState(true);

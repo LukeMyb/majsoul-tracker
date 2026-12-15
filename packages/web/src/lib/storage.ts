@@ -66,31 +66,73 @@ export function createEnumParser<const T extends readonly string[]>(
   };
 }
 
+function resolveStoredValue<T>(
+  key: string,
+  defaultValue: T | (() => T),
+  parse: StorageParser<T>,
+  fallbackKey?: string,
+): T {
+  const stored = readStorage(key, parse);
+  if (stored !== undefined) return stored;
+  if (fallbackKey && fallbackKey !== key) {
+    const fallback = readStorage(fallbackKey, parse);
+    if (fallback !== undefined) return fallback;
+  }
+  return typeof defaultValue === 'function' ? (defaultValue as () => T)() : defaultValue;
+}
+
 /**
  * localStorage に永続化される React state フック。
- * 初回マウント時は保存済み値があれば復元し、ユーザーが値を変更したタイミングでのみ書き込む。
+ * 初回マウント時および key 変更時は保存済み値（なければ fallbackKey → defaultValue）を同期的に復元し、
+ * ユーザーが値を変更したタイミングでのみ現在の key へ書き込む。
  */
 export function usePersistedState<T>(
   key: string,
   defaultValue: T | (() => T),
   parse: StorageParser<T>,
+  options?: { readonly fallbackKey?: string },
 ): [T, Dispatch<SetStateAction<T>>] {
-  const dirtyRef = useRef(false);
-  const [value, setValue] = useState<T>(() => {
-    const stored = readStorage(key, parse);
-    if (stored !== undefined) return stored;
-    return typeof defaultValue === 'function' ? (defaultValue as () => T)() : defaultValue;
-  });
+  const fallbackKey = options?.fallbackKey;
+  const [entry, setEntry] = useState<{ readonly key: string; readonly value: T }>(() => ({
+    key,
+    value: resolveStoredValue(key, defaultValue, parse, fallbackKey),
+  }));
 
-  const setPersistedValue = useCallback<Dispatch<SetStateAction<T>>>((next) => {
-    dirtyRef.current = true;
-    setValue(next);
-  }, []);
+  let currentValue = entry.value;
+  if (entry.key !== key) {
+    currentValue = resolveStoredValue(key, defaultValue, parse, fallbackKey);
+    setEntry({ key, value: currentValue });
+  }
+
+  const keyRef = useRef(key);
+  const fallbackKeyRef = useRef(fallbackKey);
+  const defaultValueRef = useRef(defaultValue);
+  const parseRef = useRef(parse);
 
   useEffect(() => {
-    if (!dirtyRef.current) return;
-    writeStorage(key, value);
-  }, [key, value]);
+    keyRef.current = key;
+    fallbackKeyRef.current = fallbackKey;
+    defaultValueRef.current = defaultValue;
+    parseRef.current = parse;
+  }, [key, fallbackKey, defaultValue, parse]);
 
-  return [value, setPersistedValue];
+  const setPersistedValue = useCallback<Dispatch<SetStateAction<T>>>((next) => {
+    const activeKey = keyRef.current;
+    setEntry((prev) => {
+      const baseValue =
+        prev.key === activeKey
+          ? prev.value
+          : resolveStoredValue(
+              activeKey,
+              defaultValueRef.current,
+              parseRef.current,
+              fallbackKeyRef.current,
+            );
+      const resolved = typeof next === 'function' ? (next as (prev: T) => T)(baseValue) : next;
+      writeStorage(activeKey, resolved);
+      return { key: activeKey, value: resolved };
+    });
+  }, []);
+
+  return [currentValue, setPersistedValue];
 }

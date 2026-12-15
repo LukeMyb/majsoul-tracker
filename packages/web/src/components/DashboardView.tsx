@@ -49,6 +49,7 @@ import {
 } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
+import { scopedStorageKey } from '../lib/filterScope.js';
 import { createEnumParser, parseBoolean, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 import type { BrushIndexRange } from './EChart.js';
@@ -64,6 +65,7 @@ interface DashboardViewProps {
   readonly currentRank?: CurrentRankStatus | null;
   readonly levelDistribution?: LevelDistributionSnapshot | null;
   readonly playedModes?: readonly ModeId[];
+  readonly storageScopeKey?: string;
   readonly loading: boolean;
   readonly pageOffset: number;
   readonly pageLimit: number;
@@ -261,6 +263,7 @@ export function DashboardView({
   currentRank = null,
   levelDistribution = null,
   playedModes,
+  storageScopeKey = '',
   loading,
   pageOffset,
   pageLimit,
@@ -274,29 +277,34 @@ export function DashboardView({
   onCreateMilestoneFromStyleShift,
 }: DashboardViewProps) {
   const [maWindow, setMaWindow] = usePersistedState<MaWindow>(
-    'dashboard.maWindow',
+    scopedStorageKey('dashboard.maWindow', storageScopeKey),
     'ma20',
     parseMaWindow,
+    { fallbackKey: 'dashboard.maWindow' },
   );
   const [chartMode, setChartMode] = usePersistedState<ChartMode>(
-    'dashboard.chartMode',
+    scopedStorageKey('dashboard.chartMode', storageScopeKey),
     'rank',
     parseChartMode,
+    { fallbackKey: 'dashboard.chartMode' },
   );
   const [showRankMilestones, setShowRankMilestones] = usePersistedState<boolean>(
-    'dashboard.showRankMilestones',
+    scopedStorageKey('dashboard.showRankMilestones', storageScopeKey),
     true,
     parseBoolean,
+    { fallbackKey: 'dashboard.showRankMilestones' },
   );
   const [showDateMilestones, setShowDateMilestones] = usePersistedState<boolean>(
-    'dashboard.showDateMilestones',
+    scopedStorageKey('dashboard.showDateMilestones', storageScopeKey),
     true,
     parseBoolean,
+    { fallbackKey: 'dashboard.showDateMilestones' },
   );
   const [showStyleShifts, setShowStyleShifts] = usePersistedState<boolean>(
-    'dashboard.showStyleShifts',
+    scopedStorageKey('dashboard.showStyleShifts', storageScopeKey),
     true,
     parseBoolean,
+    { fallbackKey: 'dashboard.showStyleShifts' },
   );
   const [savingShiftId, setSavingShiftId] = useState<string | null>(null);
   const [savedShiftIds, setSavedShiftIds] = useState<ReadonlySet<string>>(() => new Set());

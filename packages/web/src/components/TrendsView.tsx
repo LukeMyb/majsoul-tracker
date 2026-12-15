@@ -16,6 +16,7 @@ import {
   formatPercent,
   formatSignedInteger,
 } from '../lib/format.js';
+import { scopedStorageKey } from '../lib/filterScope.js';
 import { createEnumParser, usePersistedState } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 
@@ -38,6 +39,7 @@ interface TrendsViewProps {
   readonly skip?: number | null;
   readonly selectedModes: readonly ModeId[];
   readonly milestones: readonly Milestone[];
+  readonly storageScopeKey?: string;
   readonly refreshTick?: number;
 }
 
@@ -273,22 +275,26 @@ export function TrendsView({
   skip = null,
   selectedModes,
   milestones,
+  storageScopeKey = '',
   refreshTick = 0,
 }: TrendsViewProps) {
   const [granularity, setGranularity] = usePersistedState<TrendGranularity>(
-    'trends.granularity',
+    scopedStorageKey('trends.granularity', storageScopeKey),
     'day',
     parseGranularity,
+    { fallbackKey: 'trends.granularity' },
   );
   const [overlayMetric, setOverlayMetric] = usePersistedState<OverlayMetric>(
-    'trends.overlayMetric',
+    scopedStorageKey('trends.overlayMetric', storageScopeKey),
     'avgRank',
     parseOverlayMetric,
+    { fallbackKey: 'trends.overlayMetric' },
   );
   const [orderMetric, setOrderMetric] = usePersistedState<OrderMetric>(
-    'trends.orderMetric.v2',
+    scopedStorageKey('trends.orderMetric.v2', storageScopeKey),
     'lastRate',
     parseOrderMetric,
+    { fallbackKey: 'trends.orderMetric.v2' },
   );
   const [data, setData] = useState<TrendsResponse | null>(null);
   const [loading, setLoading] = useState(true);

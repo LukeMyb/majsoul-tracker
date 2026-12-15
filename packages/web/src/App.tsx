@@ -36,6 +36,21 @@ import {
   usePersistedState,
   writeStorage,
 } from './lib/storage.js';
+import {
+  ALL_MODE_SLOTS,
+  buildModeSelectionScopeKey,
+  buildModeSignature,
+  buildRangeScopeKey,
+  buildViewToggleScopeKey,
+  DEFAULT_FILTER_SCOPE_SETTINGS,
+  getPlayerScopeKey,
+  isModeSlot,
+  modeIdsToSlots,
+  parseFilterScopeSettings,
+  scopedStorageKey,
+  slotsToModeIds,
+} from './lib/filterScope.js';
+import type { FilterScopeSettings, ModeSlot } from './lib/filterScope.js';
 import { resolveEffectiveSelectedModes } from './lib/modeFilter.js';
 import { CompareView } from './components/CompareView.js';
 import { DashboardView } from './components/DashboardView.js';
@@ -57,6 +72,7 @@ const parseActiveTab = createEnumParser(['dashboard', 'compare', 'trends', 'luck
 const parseRangeMode = createEnumParser(['date', 'count'] as const);
 
 type SelectedModesByGameType = Partial<Record<GameType, readonly ModeId[]>>;
+type StoredModeSlotsByScope = Readonly<Record<string, readonly ModeSlot[]>>;
 
 type RangeFilterTab = 'dashboard' | 'trends' | 'luckSkill';
 
@@ -69,6 +85,15 @@ interface TabRangeFilter {
 }
 
 type RangeFiltersByTab = Readonly<Record<RangeFilterTab, TabRangeFilter>>;
+type StoredRangeFiltersByScope = Readonly<Record<string, TabRangeFilter>>;
+
+const DEFAULT_TAB_RANGE_FILTER: TabRangeFilter = {
+  rangeMode: 'date',
+  from: '',
+  to: '',
+  recentMatches: 100,
+  skipMatches: 0,
+};
 
 const RANGE_FILTER_TABS: readonly RangeFilterTab[] = ['dashboard', 'trends', 'luckSkill'];
 
@@ -130,6 +155,21 @@ function parseRangeFiltersByTab(raw: unknown): Partial<RangeFiltersByTab> | unde
   return result;
 }
 
+function parseStoredRangeFiltersByScope(raw: unknown): StoredRangeFiltersByScope | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const result: Record<string, TabRangeFilter> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const parsed = parseTabRangeFilter(v);
+    if (parsed !== undefined) {
+      result[k] = parsed;
+    }
+  }
+  return result;
+}
+
 function parseSelectedModesByGameType(raw: unknown): SelectedModesByGameType | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return undefined;
@@ -147,6 +187,22 @@ function parseSelectedModesByGameType(raw: unknown): SelectedModesByGameType | u
     ];
     if (valid.length > 0) {
       result[gt] = valid;
+    }
+  }
+  return result;
+}
+
+function parseStoredModeSlotsByScope(raw: unknown): StoredModeSlotsByScope | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const result: Record<string, readonly ModeSlot[]> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (!Array.isArray(v)) continue;
+    const valid = [...new Set(v.filter(isModeSlot))];
+    if (valid.length > 0) {
+      result[k] = valid;
     }
   }
   return result;
@@ -197,50 +253,41 @@ export default function App() {
     parseActiveTab,
   );
 
-  const [storedRangeFiltersByTab, setStoredRangeFiltersByTab] =
-    usePersistedState<Partial<RangeFiltersByTab>>(
-      'global.rangeFiltersByTab',
-      () => {
-        const legacy = readLegacyGlobalRangeFilter();
-        return {
-          dashboard: { ...legacy },
-          trends: { ...legacy },
-          luckSkill: { ...legacy },
-        };
-      },
-      parseRangeFiltersByTab,
-    );
-
-  const rangeFiltersByTab = useMemo<RangeFiltersByTab>(() => {
-    const fallback: TabRangeFilter = {
-      rangeMode: 'date',
-      from: '',
-      to: '',
-      recentMatches: 100,
-      skipMatches: 0,
-    };
-    return {
-      dashboard: storedRangeFiltersByTab.dashboard ?? fallback,
-      trends: storedRangeFiltersByTab.trends ?? fallback,
-      luckSkill: storedRangeFiltersByTab.luckSkill ?? fallback,
-    };
-  }, [storedRangeFiltersByTab]);
-
-  const dashboardRange = rangeFiltersByTab.dashboard;
-  const trendsRange = rangeFiltersByTab.trends;
-  const luckSkillRange = rangeFiltersByTab.luckSkill;
-  const currentRangeTab: RangeFilterTab = isRangeFilterTab(activeTab) ? activeTab : 'dashboard';
-  const currentRange = rangeFiltersByTab[currentRangeTab];
-  const [selectedModesByGameType, setSelectedModesByGameType] =
-    usePersistedState<SelectedModesByGameType>(
-      'global.selectedModes',
-      {},
-      parseSelectedModesByGameType,
-    );
-  const rawSelectedModes = useMemo(
-    () => selectedModesByGameType[gameType] ?? MODE_IDS_BY_GAME_TYPE[gameType],
-    [selectedModesByGameType, gameType],
+  const [filterScope, setFilterScope] = usePersistedState<FilterScopeSettings>(
+    'settings.filterScope',
+    DEFAULT_FILTER_SCOPE_SETTINGS,
+    parseFilterScopeSettings,
   );
+
+  const [legacyRangeFiltersByTab] = useState<Partial<RangeFiltersByTab>>(() => {
+    const byTab = readStorage('global.rangeFiltersByTab', parseRangeFiltersByTab);
+    if (byTab) return byTab;
+    const legacy = readLegacyGlobalRangeFilter();
+    return {
+      dashboard: { ...legacy },
+      trends: { ...legacy },
+      luckSkill: { ...legacy },
+    };
+  });
+
+  const [legacySelectedModesByGameType] = useState<SelectedModesByGameType>(
+    () => readStorage('global.selectedModes', parseSelectedModesByGameType) ?? {},
+  );
+
+  const [storedRangeFiltersByScope, setStoredRangeFiltersByScope] =
+    usePersistedState<StoredRangeFiltersByScope>(
+      'global.rangeFiltersByScope',
+      {},
+      parseStoredRangeFiltersByScope,
+    );
+
+  const [storedModeSlotsByScope, setStoredModeSlotsByScope] =
+    usePersistedState<StoredModeSlotsByScope>(
+      'global.selectedModesByScope',
+      {},
+      parseStoredModeSlotsByScope,
+    );
+
   const [pageOffset, setPageOffset] = useState(0);
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -280,6 +327,9 @@ export default function App() {
   }, [players, activePlayerId, selfPlayerId]);
 
   const targetPlayerId = activePlayerId ?? selfPlayerId;
+  const playerKey = getPlayerScopeKey(activePlayerId);
+  const currentRangeTab: RangeFilterTab = isRangeFilterTab(activeTab) ? activeTab : 'dashboard';
+
   const currentPlayedModes = useMemo<readonly ModeId[] | undefined>(() => {
     if (!config) return undefined;
     if (targetPlayerId !== null && config.playerId !== targetPlayerId) {
@@ -288,9 +338,104 @@ export default function App() {
     return config.playedModes[gameType];
   }, [config, targetPlayerId, gameType]);
 
+  const resolveRawModesForTab = useCallback(
+    (tab: ActiveTab): readonly ModeId[] => {
+      const modeKey = buildModeSelectionScopeKey(filterScope, { tab, gameType, playerKey });
+      const storedSlots = storedModeSlotsByScope[modeKey];
+      if (storedSlots && storedSlots.length > 0) {
+        const mapped = slotsToModeIds(gameType, storedSlots);
+        if (mapped.length > 0) {
+          return mapped;
+        }
+      }
+      return legacySelectedModesByGameType[gameType] ?? MODE_IDS_BY_GAME_TYPE[gameType];
+    },
+    [filterScope, gameType, playerKey, storedModeSlotsByScope, legacySelectedModesByGameType],
+  );
+
+  const modeScopeKey = useMemo(
+    () => buildModeSelectionScopeKey(filterScope, { tab: activeTab, gameType, playerKey }),
+    [filterScope, activeTab, gameType, playerKey],
+  );
+
+  const rawSelectedModes = useMemo(
+    () => resolveRawModesForTab(activeTab),
+    [resolveRawModesForTab, activeTab],
+  );
+
   const selectedModes = useMemo(
     () => resolveEffectiveSelectedModes(rawSelectedModes, currentPlayedModes),
     [rawSelectedModes, currentPlayedModes],
+  );
+
+  const modeSignature = useMemo(
+    () => buildModeSignature(selectedModes, currentPlayedModes),
+    [selectedModes, currentPlayedModes],
+  );
+
+  const dashboardRangeScopeKey = useMemo(
+    () =>
+      buildRangeScopeKey(filterScope, {
+        tab: 'dashboard',
+        gameType,
+        modeSignature,
+        playerKey,
+      }),
+    [filterScope, gameType, modeSignature, playerKey],
+  );
+
+  const trendsRangeScopeKey = useMemo(
+    () =>
+      buildRangeScopeKey(filterScope, {
+        tab: 'trends',
+        gameType,
+        modeSignature,
+        playerKey,
+      }),
+    [filterScope, gameType, modeSignature, playerKey],
+  );
+
+  const luckSkillRangeScopeKey = useMemo(
+    () =>
+      buildRangeScopeKey(filterScope, {
+        tab: 'luckSkill',
+        gameType,
+        modeSignature,
+        playerKey,
+      }),
+    [filterScope, gameType, modeSignature, playerKey],
+  );
+
+  const rangeScopeKeysByTab = useMemo<Readonly<Record<RangeFilterTab, string>>>(
+    () => ({
+      dashboard: dashboardRangeScopeKey,
+      trends: trendsRangeScopeKey,
+      luckSkill: luckSkillRangeScopeKey,
+    }),
+    [dashboardRangeScopeKey, trendsRangeScopeKey, luckSkillRangeScopeKey],
+  );
+
+  const rangeFiltersByTab = useMemo<RangeFiltersByTab>(() => {
+    const resolveFor = (tab: RangeFilterTab): TabRangeFilter =>
+      storedRangeFiltersByScope[rangeScopeKeysByTab[tab]] ??
+      legacyRangeFiltersByTab[tab] ??
+      DEFAULT_TAB_RANGE_FILTER;
+    return {
+      dashboard: resolveFor('dashboard'),
+      trends: resolveFor('trends'),
+      luckSkill: resolveFor('luckSkill'),
+    };
+  }, [storedRangeFiltersByScope, rangeScopeKeysByTab, legacyRangeFiltersByTab]);
+
+  const dashboardRange = rangeFiltersByTab.dashboard;
+  const trendsRange = rangeFiltersByTab.trends;
+  const luckSkillRange = rangeFiltersByTab.luckSkill;
+  const currentRange = rangeFiltersByTab[currentRangeTab];
+  const currentRangeScopeKey = rangeScopeKeysByTab[currentRangeTab];
+
+  const viewToggleScopeKey = useMemo(
+    () => buildViewToggleScopeKey(filterScope, { gameType, modeSignature, playerKey }),
+    [filterScope, gameType, modeSignature, playerKey],
   );
 
   const exportMetadataBase = useMemo(() => {
@@ -522,15 +667,33 @@ export default function App() {
 
   const handleCompareStyleShift = useCallback(
     (suggestion: StyleShiftSuggestion) => {
-      writeStorage('compare.mode', 'date');
-      writeStorage('compare.fromA', suggestion.beforeFrom);
-      writeStorage('compare.toA', suggestion.beforeTo);
-      writeStorage('compare.fromB', suggestion.afterFrom);
-      writeStorage('compare.toB', suggestion.afterTo);
+      const compareRawModes = resolveRawModesForTab('compare');
+      const compareEffectiveModes = resolveEffectiveSelectedModes(
+        compareRawModes,
+        currentPlayedModes,
+      );
+      const compareModeSignature = buildModeSignature(compareEffectiveModes, currentPlayedModes);
+      const compareScopeKey = buildViewToggleScopeKey(filterScope, {
+        gameType,
+        modeSignature: compareModeSignature,
+        playerKey,
+      });
+      writeStorage(scopedStorageKey('compare.mode', compareScopeKey), 'date');
+      writeStorage(scopedStorageKey('compare.fromA', compareScopeKey), suggestion.beforeFrom);
+      writeStorage(scopedStorageKey('compare.toA', compareScopeKey), suggestion.beforeTo);
+      writeStorage(scopedStorageKey('compare.fromB', compareScopeKey), suggestion.afterFrom);
+      writeStorage(scopedStorageKey('compare.toB', compareScopeKey), suggestion.afterTo);
       setCompareResetKey((k) => k + 1);
       setActiveTab('compare');
     },
-    [setActiveTab],
+    [
+      currentPlayedModes,
+      filterScope,
+      gameType,
+      playerKey,
+      resolveRawModesForTab,
+      setActiveTab,
+    ],
   );
 
   const handleCreateMilestoneFromStyleShift = useCallback(
@@ -669,15 +832,18 @@ export default function App() {
     setPageOffset(0);
     setSyncBanner(null);
     setError(null);
-    // プレイヤーごとにデータ期間が異なるため日付範囲とオフセットをリセットする
-    setStoredRangeFiltersByTab((prev) => {
-      const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
-      for (const tab of RANGE_FILTER_TABS) {
-        const base = prev[tab] ?? rangeFiltersByTab[tab];
-        next[tab] = { ...base, from: '', to: '', skipMatches: 0 };
-      }
-      return next;
-    });
+    // プレイヤー間で範囲を同期している場合のみ、データ期間差に備えて日付範囲とオフセットをリセットする
+    if (!filterScope.separateByPlayer) {
+      setStoredRangeFiltersByScope((prev) => {
+        const next: Record<string, TabRangeFilter> = { ...prev };
+        for (const tab of RANGE_FILTER_TABS) {
+          const scopeKey = rangeScopeKeysByTab[tab];
+          const base = prev[scopeKey] ?? rangeFiltersByTab[tab];
+          next[scopeKey] = { ...base, from: '', to: '', skipMatches: 0 };
+        }
+        return next;
+      });
+    }
   };
 
   const handleChangeGameType = (nextGt: GameType) => {
@@ -687,16 +853,63 @@ export default function App() {
     setPageOffset(0);
   };
 
+  const handleChangeFilterScope = useCallback(
+    (nextScope: FilterScopeSettings) => {
+      const nextModeKey = buildModeSelectionScopeKey(nextScope, {
+        tab: activeTab,
+        gameType,
+        playerKey,
+      });
+      const currentSlots = modeIdsToSlots(rawSelectedModes);
+      setStoredModeSlotsByScope((prev) => {
+        if (prev[nextModeKey] !== undefined) return prev;
+        return {
+          ...prev,
+          [nextModeKey]: currentSlots.length > 0 ? currentSlots : ALL_MODE_SLOTS,
+        };
+      });
+
+      const nextRangeKey = buildRangeScopeKey(nextScope, {
+        tab: currentRangeTab,
+        gameType,
+        modeSignature,
+        playerKey,
+      });
+      setStoredRangeFiltersByScope((prev) => {
+        if (prev[nextRangeKey] !== undefined) return prev;
+        return { ...prev, [nextRangeKey]: currentRange };
+      });
+
+      setFilterScope(nextScope);
+      setPageOffset(0);
+    },
+    [
+      activeTab,
+      currentRange,
+      currentRangeTab,
+      gameType,
+      modeSignature,
+      playerKey,
+      rawSelectedModes,
+      setFilterScope,
+      setStoredModeSlotsByScope,
+      setStoredRangeFiltersByScope,
+    ],
+  );
+
+  const handleResetFilterScope = useCallback(() => {
+    handleChangeFilterScope(DEFAULT_FILTER_SCOPE_SETTINGS);
+  }, [handleChangeFilterScope]);
+
   const updateCurrentTabRange = (updater: (prev: TabRangeFilter) => TabRangeFilter) => {
-    setStoredRangeFiltersByTab((prev) => {
-      const base = prev[currentRangeTab] ?? rangeFiltersByTab[currentRangeTab];
+    setStoredRangeFiltersByScope((prev) => {
+      const base = prev[currentRangeScopeKey] ?? currentRange;
       return {
-        ...rangeFiltersByTab,
         ...prev,
-        [currentRangeTab]: updater(base),
+        [currentRangeScopeKey]: updater(base),
       };
     });
-    if (currentRangeTab === 'dashboard') {
+    if (currentRangeTab === 'dashboard' || !filterScope.separateByTab) {
       setPageOffset(0);
     }
   };
@@ -719,11 +932,12 @@ export default function App() {
 
   const handleApplyDateRangeToAllTabs = useCallback(
     (nextFrom: string, nextTo: string) => {
-      setStoredRangeFiltersByTab((prev) => {
-        const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
+      setStoredRangeFiltersByScope((prev) => {
+        const next: Record<string, TabRangeFilter> = { ...prev };
         for (const tab of RANGE_FILTER_TABS) {
-          const base = prev[tab] ?? rangeFiltersByTab[tab];
-          next[tab] = {
+          const scopeKey = rangeScopeKeysByTab[tab];
+          const base = prev[scopeKey] ?? rangeFiltersByTab[tab];
+          next[scopeKey] = {
             ...base,
             rangeMode: 'date',
             from: nextFrom,
@@ -735,16 +949,17 @@ export default function App() {
       });
       setPageOffset(0);
     },
-    [rangeFiltersByTab, setStoredRangeFiltersByTab],
+    [rangeFiltersByTab, rangeScopeKeysByTab, setStoredRangeFiltersByScope],
   );
 
   const handleApplyMatchCountRangeToAllTabs = useCallback(
     (nextRecent: number | null, nextSkip: number) => {
-      setStoredRangeFiltersByTab((prev) => {
-        const next: Partial<Record<RangeFilterTab, TabRangeFilter>> = {};
+      setStoredRangeFiltersByScope((prev) => {
+        const next: Record<string, TabRangeFilter> = { ...prev };
         for (const tab of RANGE_FILTER_TABS) {
-          const base = prev[tab] ?? rangeFiltersByTab[tab];
-          next[tab] = {
+          const scopeKey = rangeScopeKeysByTab[tab];
+          const base = prev[scopeKey] ?? rangeFiltersByTab[tab];
+          next[scopeKey] = {
             ...base,
             rangeMode: 'count',
             recentMatches: nextRecent,
@@ -755,7 +970,7 @@ export default function App() {
       });
       setPageOffset(0);
     },
-    [rangeFiltersByTab, setStoredRangeFiltersByTab],
+    [rangeFiltersByTab, rangeScopeKeysByTab, setStoredRangeFiltersByScope],
   );
 
   const isDashboardRangeFiltered =
@@ -764,9 +979,10 @@ export default function App() {
       : dashboardRange.from !== '' || dashboardRange.to !== '';
 
   const handleChangeModes = (nextModes: readonly ModeId[]) => {
-    setSelectedModesByGameType((prev) => ({
+    const slots = modeIdsToSlots(nextModes);
+    setStoredModeSlotsByScope((prev) => ({
       ...prev,
-      [gameType]: nextModes,
+      [modeScopeKey]: slots.length > 0 ? slots : ALL_MODE_SLOTS,
     }));
     setPageOffset(0);
   };
@@ -921,7 +1137,7 @@ export default function App() {
         )}
 
         <GlobalFilters
-          key={currentRangeTab}
+          key={currentRangeScopeKey}
           gameType={gameType}
           rangeMode={currentRange.rangeMode}
           onChangeRangeMode={handleChangeRangeMode}
@@ -950,6 +1166,7 @@ export default function App() {
               currentRank={config?.currentRanks[gameType] ?? null}
               levelDistribution={levelDistribution}
               playedModes={currentPlayedModes}
+              storageScopeKey={viewToggleScopeKey}
               loading={loading}
               pageOffset={pageOffset}
               pageLimit={PAGE_LIMIT}
@@ -974,6 +1191,7 @@ export default function App() {
               minDate={config?.dateRanges[gameType].minDate ?? null}
               maxDate={config?.dateRanges[gameType].maxDate ?? null}
               levelDistribution={levelDistribution}
+              storageScopeKey={viewToggleScopeKey}
               refreshTick={refreshTick}
             />
           )}
@@ -988,6 +1206,7 @@ export default function App() {
               skip={trendsSkip}
               selectedModes={selectedModes}
               milestones={milestones}
+              storageScopeKey={viewToggleScopeKey}
               refreshTick={refreshTick}
             />
           )}
@@ -1003,6 +1222,7 @@ export default function App() {
               skip={luckSkillSkip}
               selectedModes={selectedModes}
               milestones={milestones}
+              storageScopeKey={viewToggleScopeKey}
               refreshTick={refreshTick}
             />
           )}
@@ -1019,6 +1239,9 @@ export default function App() {
       <SettingsDrawer
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        filterScope={filterScope}
+        onChangeFilterScope={handleChangeFilterScope}
+        onResetFilterScope={handleResetFilterScope}
       />
 
       <MilestoneDrawer

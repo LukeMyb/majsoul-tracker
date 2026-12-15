@@ -36,6 +36,7 @@ import {
 } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { BetterDirection, MetricFormat } from '../lib/statsCatalog.js';
+import { scopedStorageKey } from '../lib/filterScope.js';
 import {
   createEnumParser,
   parseBoolean,
@@ -55,6 +56,7 @@ interface CompareViewProps {
   readonly minDate: string | null;
   readonly maxDate: string | null;
   readonly levelDistribution?: LevelDistributionSnapshot | null;
+  readonly storageScopeKey?: string;
   readonly refreshTick?: number;
 }
 
@@ -128,48 +130,75 @@ export function CompareView({
   minDate,
   maxDate,
   levelDistribution = null,
+  storageScopeKey = '',
   refreshTick = 0,
 }: CompareViewProps) {
   const today = maxDate ?? todayJst();
   const [compareMode, setCompareMode] = usePersistedState<CompareMode>(
-    'compare.mode',
+    scopedStorageKey('compare.mode', storageScopeKey),
     'date',
     parseCompareMode,
+    { fallbackKey: 'compare.mode' },
   );
   const [fromA, setFromA] = usePersistedState<string>(
-    'compare.fromA',
+    scopedStorageKey('compare.fromA', storageScopeKey),
     () => minDate ?? daysAgoJst(59),
     parseDateString,
+    { fallbackKey: 'compare.fromA' },
   );
   const [toA, setToA] = usePersistedState<string>(
-    'compare.toA',
+    scopedStorageKey('compare.toA', storageScopeKey),
     () => daysAgoJst(15),
     parseDateString,
+    { fallbackKey: 'compare.toA' },
   );
   const [fromB, setFromB] = usePersistedState<string>(
-    'compare.fromB',
+    scopedStorageKey('compare.fromB', storageScopeKey),
     () => daysAgoJst(14),
     parseDateString,
+    { fallbackKey: 'compare.fromB' },
   );
-  const [toB, setToB] = usePersistedState<string>('compare.toB', () => today, parseDateString);
+  const [toB, setToB] = usePersistedState<string>(
+    scopedStorageKey('compare.toB', storageScopeKey),
+    () => today,
+    parseDateString,
+    { fallbackKey: 'compare.toB' },
+  );
 
-  const [countA, setCountA] = usePersistedState<number>('compare.countA', 100, parsePositiveInt);
+  const [countA, setCountA] = usePersistedState<number>(
+    scopedStorageKey('compare.countA', storageScopeKey),
+    100,
+    parsePositiveInt,
+    { fallbackKey: 'compare.countA' },
+  );
   const [editingCountA, setEditingCountA] = useState<string | null>(null);
   const countAInput = editingCountA ?? String(countA);
   const [allBeforeA, setAllBeforeA] = usePersistedState<boolean>(
-    'compare.allBeforeA',
+    scopedStorageKey('compare.allBeforeA', storageScopeKey),
     false,
     parseBoolean,
+    { fallbackKey: 'compare.allBeforeA' },
   );
   const [customSkipA, setCustomSkipA] = usePersistedState<number | null>(
-    'compare.customSkipA',
+    scopedStorageKey('compare.customSkipA', storageScopeKey),
     null,
     parseNullableNonNegativeInt,
+    { fallbackKey: 'compare.customSkipA' },
   );
-  const [countB, setCountB] = usePersistedState<number>('compare.countB', 100, parsePositiveInt);
+  const [countB, setCountB] = usePersistedState<number>(
+    scopedStorageKey('compare.countB', storageScopeKey),
+    100,
+    parsePositiveInt,
+    { fallbackKey: 'compare.countB' },
+  );
   const [editingCountB, setEditingCountB] = useState<string | null>(null);
   const countBInput = editingCountB ?? String(countB);
-  const [skipB, setSkipB] = usePersistedState<number>('compare.skipB', 0, parseNonNegativeInt);
+  const [skipB, setSkipB] = usePersistedState<number>(
+    scopedStorageKey('compare.skipB', storageScopeKey),
+    0,
+    parseNonNegativeInt,
+    { fallbackKey: 'compare.skipB' },
+  );
   const effectiveSkipA = customSkipA ?? skipB + countB;
 
   const [data, setData] = useState<CompareResponse | null>(null);
