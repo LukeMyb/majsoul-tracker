@@ -131,9 +131,9 @@ export function ExportModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/65 px-4 backdrop-blur-xs"
       style={{
-        paddingTop: 'calc(1rem + env(safe-area-inset-top, 0px))',
+        paddingTop: 'max(calc(1rem + env(safe-area-inset-top, 0px)), calc(50vh - 14rem))',
         paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))',
       }}
       onClick={(e) => {
