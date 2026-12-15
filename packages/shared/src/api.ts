@@ -2,6 +2,7 @@ import { diffNullable } from './aggregation.js';
 import type { ActivitySummary } from './activity.js';
 import type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
 import type { GameType, ModeId } from './constants.js';
+import type { LevelDistributionSnapshot } from './levelDistribution.js';
 import type { RankPerformanceSummary } from './rankPerformance.js';
 import type { MatchRecord, Milestone, SyncLog } from './schemas.js';
 import type { StyleShiftSuggestion } from './styleShift.js';
@@ -48,6 +49,11 @@ export interface PlayerSummary {
 export interface PlayersResponse {
   readonly selfPlayerId: number;
   readonly players: readonly PlayerSummary[];
+}
+
+export interface LevelStatisticsResponse {
+  readonly gameType: GameType;
+  readonly snapshot: LevelDistributionSnapshot | null;
 }
 
 export interface OverviewResponse {

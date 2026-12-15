@@ -202,4 +202,9 @@ export class AmaeApiClient {
     const url = `${this.baseUrl}/${gameType}/player_extended_stats/${playerId}/${params.startMs}/${params.endMs}?${search.toString()}`;
     return this.requestJson(url);
   }
+
+  async fetchLevelStatistics(gameType: GameType): Promise<AmaeApiResponse<unknown>> {
+    const url = `${this.baseUrl}/${gameType}/level_statistics`;
+    return this.requestJson(url);
+  }
 }

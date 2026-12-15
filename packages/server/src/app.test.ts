@@ -14,6 +14,7 @@ import type {
   CompareResponse,
   ConfigResponse,
   CurrentJobResponse,
+  LevelStatisticsResponse,
   LuckSkillResponse,
   MatchesResponse,
   Milestone,
@@ -1063,5 +1064,49 @@ describe('server REST API', () => {
     expect(bodyPromoted.currentRanks.pl3?.levelLabel).toBe('雀豪3');
     expect(bodyPromoted.currentRanks.pl3?.currentPt).toBe(2005);
     expect(bodyPromoted.currentRanks.pl3?.maxPt).toBe(3600);
+  });
+
+  it('GET /api/level-statistics aggregates Amae-Koromo level_statistics and caches the snapshot', async () => {
+    let calls = 0;
+    const mockClient = {
+      fetchLevelStatistics: async () => {
+        calls += 1;
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          rateLimited: false,
+          serverError: false,
+          networkError: false,
+          url: 'https://example.com/api/v2/pl3/level_statistics',
+          data: [
+            [1, 20301, 500],
+            [2, 20301, 300],
+            [1, 20402, 100],
+            [2, 20402, 80],
+            [2, 20501, 20],
+          ],
+          rawText: '',
+        };
+      },
+    } as unknown as AmaeApiClient;
+
+    const app = createApp({ config: mockConfig, dbManager, client: mockClient });
+
+    const res1 = await app.request('/api/level-statistics?gameType=pl3');
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as LevelStatisticsResponse;
+    expect(body1.gameType).toBe('pl3');
+    expect(body1.snapshot?.totalPlayers).toBe(1000);
+    expect(body1.snapshot?.buckets).toEqual([
+      { levelKey: 301, count: 800 },
+      { levelKey: 402, count: 180 },
+      { levelKey: 501, count: 20 },
+    ]);
+
+    // 2回目はキャッシュから返るため API 呼び出しは増えない
+    const res2 = await app.request('/api/level-statistics?gameType=pl3');
+    expect(res2.status).toBe(200);
+    expect(calls).toBe(1);
   });
 });

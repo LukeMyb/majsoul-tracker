@@ -23,6 +23,7 @@ import {
   isValidModeId,
   MODE_IDS_BY_GAME_TYPE,
   NEUTRAL_SCORE_THRESHOLD,
+  parseAmaeLevelStatistics,
 } from '@majsoul-tracker/shared';
 import type {
   AnalysisBaselineMode,
@@ -31,6 +32,8 @@ import type {
   CurrentRankStatus,
   DailyStatsRecord,
   GameType,
+  LevelDistributionSnapshot,
+  LevelStatisticsResponse,
   LuckSkillBucketMode,
   LuckSkillResponse,
   LuckSkillTrendPoint,
@@ -742,6 +745,50 @@ export function createApp(deps: ServerDependencies): Hono {
   const app = new Hono();
   const jobManager = new JobManager(dbManager, client);
 
+  const LEVEL_STATS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+  const levelStatsCache = new Map<
+    GameType,
+    { readonly snapshot: LevelDistributionSnapshot; readonly cachedAt: number }
+  >();
+  const levelStatsInflight = new Map<GameType, Promise<LevelDistributionSnapshot | null>>();
+
+  async function getLevelDistribution(
+    gameType: GameType,
+  ): Promise<LevelDistributionSnapshot | null> {
+    const now = Date.now();
+    const cached = levelStatsCache.get(gameType);
+    if (cached && now - cached.cachedAt < LEVEL_STATS_CACHE_TTL_MS) {
+      return cached.snapshot;
+    }
+
+    const existing = levelStatsInflight.get(gameType);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = (async (): Promise<LevelDistributionSnapshot | null> => {
+      try {
+        const res = await client.fetchLevelStatistics(gameType);
+        if (!res.ok || !res.data) {
+          return cached?.snapshot ?? null;
+        }
+        const parsed = parseAmaeLevelStatistics(gameType, res.data, new Date().toISOString());
+        if (!parsed) {
+          return cached?.snapshot ?? null;
+        }
+        levelStatsCache.set(gameType, { snapshot: parsed, cachedAt: Date.now() });
+        return parsed;
+      } catch {
+        return cached?.snapshot ?? null;
+      } finally {
+        levelStatsInflight.delete(gameType);
+      }
+    })();
+
+    levelStatsInflight.set(gameType, promise);
+    return promise;
+  }
+
   app.use('/api/*', cors());
 
   app.get('/api/health', (c) => c.json({ ok: true }));
@@ -900,6 +947,18 @@ export function createApp(deps: ServerDependencies): Hono {
       playerId: pid.value,
       dateRanges,
       currentRanks,
+    };
+    return c.json(response);
+  });
+
+  app.get('/api/level-statistics', async (c) => {
+    const gt = parseGameTypeParam(c.req.query('gameType'), config.defaultGameType);
+    if (!gt.ok) return c.json({ error: gt.error }, 400);
+
+    const snapshot = await getLevelDistribution(gt.value);
+    const response: LevelStatisticsResponse = {
+      gameType: gt.value,
+      snapshot,
     };
     return c.json(response);
   });

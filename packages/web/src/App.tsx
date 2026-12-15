@@ -4,6 +4,7 @@ import type {
   CollectorJobSnapshot,
   ConfigResponse,
   GameType,
+  LevelDistributionSnapshot,
   MatchesResponse,
   Milestone,
   ModeId,
@@ -18,6 +19,7 @@ import {
   createMilestone,
   fetchConfig,
   fetchCurrentJob,
+  fetchLevelStatistics,
   fetchMatches,
   fetchMilestones,
   fetchOverview,
@@ -242,6 +244,9 @@ export default function App() {
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [matches, setMatches] = useState<MatchesResponse | null>(null);
   const [styleShifts, setStyleShifts] = useState<StyleShiftsResponse | null>(null);
+  const [levelDistByGameType, setLevelDistByGameType] = useState<
+    Partial<Record<GameType, LevelDistributionSnapshot | null>>
+  >({});
   const [compareResetKey, setCompareResetKey] = useState(0);
   const [milestones, setMilestones] = useState<readonly Milestone[]>([]);
   const [allMilestones, setAllMilestones] = useState<readonly Milestone[]>([]);
@@ -452,6 +457,27 @@ export default function App() {
       window.clearInterval(timer);
     };
   }, [activeJobId, activePlayerId, refreshPlayers]);
+
+  const levelDistribution = levelDistByGameType[gameType] ?? null;
+
+  useEffect(() => {
+    if (Object.prototype.hasOwnProperty.call(levelDistByGameType, gameType)) {
+      return;
+    }
+    let cancelled = false;
+    void fetchLevelStatistics(gameType)
+      .then((res) => {
+        if (cancelled) return;
+        setLevelDistByGameType((prev) => ({ ...prev, [gameType]: res.snapshot }));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLevelDistByGameType((prev) => ({ ...prev, [gameType]: null }));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameType, levelDistByGameType]);
 
   const handleCancelJob = useCallback(async () => {
     try {
@@ -765,6 +791,7 @@ export default function App() {
         }}
         gameType={gameType}
         currentRank={config?.currentRanks[gameType] ?? null}
+        levelDistribution={levelDistribution}
         enabledGameTypes={config?.enabledGameTypes ?? ['pl3', 'pl4']}
         onChangeGameType={handleChangeGameType}
         activeTab={activeTab}
@@ -896,6 +923,7 @@ export default function App() {
               styleShifts={styleShifts}
               milestones={milestones}
               currentRank={config?.currentRanks[gameType] ?? null}
+              levelDistribution={levelDistribution}
               loading={loading}
               pageOffset={pageOffset}
               pageLimit={PAGE_LIMIT}
@@ -919,6 +947,7 @@ export default function App() {
               milestones={milestones}
               minDate={config?.dateRanges[gameType].minDate ?? null}
               maxDate={config?.dateRanges[gameType].maxDate ?? null}
+              levelDistribution={levelDistribution}
               refreshTick={refreshTick}
             />
           )}

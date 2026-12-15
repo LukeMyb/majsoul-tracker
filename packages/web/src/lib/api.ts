@@ -5,6 +5,7 @@ import type {
   ConfigResponse,
   CurrentJobResponse,
   GameType,
+  LevelStatisticsResponse,
   LuckSkillBucketMode,
   LuckSkillResponse,
   MatchesResponse,
@@ -84,6 +85,11 @@ export function deletePlayer(playerId: number): Promise<{ deleted: boolean }> {
 export function fetchConfig(playerId?: number | null): Promise<ConfigResponse> {
   const qs = buildSearchParams({ playerId: playerId ?? undefined });
   return requestJson<ConfigResponse>(`/api/config${qs}`);
+}
+
+export function fetchLevelStatistics(gameType: GameType): Promise<LevelStatisticsResponse> {
+  const qs = buildSearchParams({ gameType });
+  return requestJson<LevelStatisticsResponse>(`/api/level-statistics${qs}`);
 }
 
 export function fetchOverview(params: {

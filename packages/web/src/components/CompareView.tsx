@@ -2,10 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowRight, CalendarRange, Flag, X } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
-import { daysAgoJst, formatLevelLabel, GAME_TYPE_META, todayJst } from '@majsoul-tracker/shared';
+import {
+  computeRankTopPercent,
+  daysAgoJst,
+  formatLevelLabel,
+  formatTopPercent,
+  GAME_TYPE_META,
+  todayJst,
+} from '@majsoul-tracker/shared';
 import type {
   CompareResponse,
   GameType,
+  LevelDistributionSnapshot,
   MatchSeriesPoint,
   Milestone,
   ModeId,
@@ -46,6 +54,7 @@ interface CompareViewProps {
   readonly milestones: readonly Milestone[];
   readonly minDate: string | null;
   readonly maxDate: string | null;
+  readonly levelDistribution?: LevelDistributionSnapshot | null;
   readonly refreshTick?: number;
 }
 
@@ -118,6 +127,7 @@ export function CompareView({
   milestones,
   minDate,
   maxDate,
+  levelDistribution = null,
   refreshTick = 0,
 }: CompareViewProps) {
   const today = maxDate ?? todayJst();
@@ -735,8 +745,21 @@ export function CompareView({
     fallbackColor: string,
   ): ReactNode => {
     if (!rankPerf?.stableRankLabel) return '—';
+    const topPct =
+      rankPerf.stableRankColorLevel !== null && rankPerf.stableRankColorLevel !== undefined
+        ? computeRankTopPercent(
+            levelDistribution,
+            rankPerf.stableRankColorLevel,
+            rankPerf.stableRankProgress,
+          )
+        : null;
+    const topLabel = formatTopPercent(topPct?.topPercent);
+    const topTitle =
+      topPct && rankPerf.stableRankLabel
+        ? `牌譜屋 全サーバー集計（雀士3〜魂天 ${topPct.totalPlayers.toLocaleString('ja-JP')}人基準）・${rankPerf.stableRankLabel}以上: ${formatTopPercent(topPct.tierTopPercent)}`
+        : undefined;
     return (
-      <>
+      <span title={topTitle}>
         <RankLabel
           level={rankPerf.stableRankColorLevel}
           className="font-bold"
@@ -752,8 +775,13 @@ export function CompareView({
               ({Math.round(rankPerf.stableRankProgress * 100)}%)
             </span>
           )}
+        {topLabel && (
+          <span className="ml-1.5 hidden rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 sm:inline-block">
+            {topLabel}
+          </span>
+        )}
         {rankPerf.isLowSample && <span className="font-normal text-amber-300"> ?</span>}
-      </>
+      </span>
     );
   };
 

@@ -12,10 +12,17 @@ import {
   X,
 } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
-import { formatLevelLabel, GAME_TYPE_META, getModeDefinition } from '@majsoul-tracker/shared';
+import {
+  computeRankTopPercent,
+  formatLevelLabel,
+  formatTopPercent,
+  GAME_TYPE_META,
+  getModeDefinition,
+} from '@majsoul-tracker/shared';
 import type {
   CurrentRankStatus,
   GameType,
+  LevelDistributionSnapshot,
   MatchesResponse,
   Milestone,
   OverviewResponse,
@@ -54,6 +61,7 @@ interface DashboardViewProps {
   readonly styleShifts?: StyleShiftsResponse | null;
   readonly milestones: readonly Milestone[];
   readonly currentRank?: CurrentRankStatus | null;
+  readonly levelDistribution?: LevelDistributionSnapshot | null;
   readonly loading: boolean;
   readonly pageOffset: number;
   readonly pageLimit: number;
@@ -249,6 +257,7 @@ export function DashboardView({
   styleShifts = null,
   milestones,
   currentRank = null,
+  levelDistribution = null,
   loading,
   pageOffset,
   pageLimit,
@@ -1380,6 +1389,29 @@ export function DashboardView({
           {(() => {
             const curBarStyle = getLevelBarStyle(currentRank?.level);
             const curPct = currentRank ? Math.round(currentRank.progress * 100) : null;
+            const curTopPct = currentRank
+              ? computeRankTopPercent(levelDistribution, currentRank.level, currentRank.progress)
+              : null;
+            const curTopPctLabel = formatTopPercent(curTopPct?.topPercent);
+            const curTopPctTooltip =
+              curTopPct && currentRank
+                ? `牌譜屋 全サーバー集計（雀士3〜魂天 ${curTopPct.totalPlayers.toLocaleString('ja-JP')}人基準）・${currentRank.levelLabel}以上: ${formatTopPercent(curTopPct.tierTopPercent)}${!currentRank.isKonten ? ` / 現在pt加味: ${formatTopPercent(curTopPct.topPercent)}` : ''}`
+                : undefined;
+
+            const stableTopPct =
+              rankPerf?.stableRankColorLevel !== null &&
+              rankPerf?.stableRankColorLevel !== undefined
+                ? computeRankTopPercent(
+                    levelDistribution,
+                    rankPerf.stableRankColorLevel,
+                    rankPerf.stableRankProgress,
+                  )
+                : null;
+            const stableTopPctLabel = formatTopPercent(stableTopPct?.topPercent);
+            const stableTopPctTooltip =
+              stableTopPct && rankPerf?.stableRankLabel
+                ? `牌譜屋 全サーバー集計（雀士3〜魂天 ${stableTopPct.totalPlayers.toLocaleString('ja-JP')}人基準）・${rankPerf.stableRankLabel}以上: ${formatTopPercent(stableTopPct.tierTopPercent)}${rankPerf.stableRankLabel !== '魂天' ? ` / 進捗加味: ${formatTopPercent(stableTopPct.topPercent)}` : ''}`
+                : undefined;
             const refMode =
               rankPerf?.referenceModeId !== null && rankPerf?.referenceModeId !== undefined
                 ? getModeDefinition(rankPerf.referenceModeId)
@@ -1438,7 +1470,7 @@ export function DashboardView({
                 {/* 上段: 現在段位 ＋ 段位ptプログレスバー（1本のみ） */}
                 <div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-medium text-slate-400">現在段位</span>
                       <RankLabel
                         level={currentRank?.level}
@@ -1446,6 +1478,14 @@ export function DashboardView({
                       >
                         {currentRank?.levelLabel ?? '—'}
                       </RankLabel>
+                      {curTopPctLabel && (
+                        <span
+                          title={curTopPctTooltip}
+                          className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 tabular-nums"
+                        >
+                          {curTopPctLabel}
+                        </span>
+                      )}
                     </div>
                     {currentRank && !currentRank.isKonten ? (
                       <div className="text-xs tabular-nums">
@@ -1514,13 +1554,21 @@ export function DashboardView({
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
+                    <div className="mt-0.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 sm:gap-y-1">
                       <RankLabel
                         level={rankPerf?.stableRankColorLevel}
                         className="text-base font-bold tabular-nums"
                       >
                         {rankPerf?.stableRankLabel ?? '—'}
                       </RankLabel>
+                      {stableTopPctLabel && (
+                        <span
+                          title={stableTopPctTooltip}
+                          className="w-fit rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 tabular-nums"
+                        >
+                          {stableTopPctLabel}
+                        </span>
+                      )}
                       {rankPerf?.nextStableRankLabel &&
                         stableProgressPct !== null &&
                         rankPerf.stableRankLabel !== '初心' && (
@@ -2224,32 +2272,55 @@ export function DashboardView({
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <dt className="text-slate-400">安定段位</dt>
-                <dd className="font-semibold tabular-nums">
-                  {rankPerf?.stableRankLabel ? (
-                    <>
-                      <RankLabel
-                        level={rankPerf.stableRankColorLevel}
-                        className="font-bold"
-                        fallbackColor="#cbd5e1"
-                      >
-                        {rankPerf.stableRankLabel}
-                      </RankLabel>
-                      {rankPerf.nextStableRankLabel &&
-                        rankPerf.stableRankLabel !== '初心' &&
-                        rankPerf.stableRankProgress !== null && (
-                          <span className="font-normal text-slate-400">
-                            {' '}
-                            ({Math.round(rankPerf.stableRankProgress * 100)}%)
-                          </span>
-                        )}
-                      {rankPerf.isLowSample && (
-                        <span className="font-normal text-amber-300"> ?</span>
+                {(() => {
+                  const detailStableTopPct =
+                    rankPerf?.stableRankColorLevel !== null &&
+                    rankPerf?.stableRankColorLevel !== undefined
+                      ? computeRankTopPercent(
+                          levelDistribution,
+                          rankPerf.stableRankColorLevel,
+                          rankPerf.stableRankProgress,
+                        )
+                      : null;
+                  const detailStableTopLabel = formatTopPercent(detailStableTopPct?.topPercent);
+                  const detailStableTopTitle =
+                    detailStableTopPct && rankPerf?.stableRankLabel
+                      ? `牌譜屋 全サーバー集計（雀士3〜魂天 ${detailStableTopPct.totalPlayers.toLocaleString('ja-JP')}人基準）・${rankPerf.stableRankLabel}以上: ${formatTopPercent(detailStableTopPct.tierTopPercent)}`
+                      : undefined;
+                  return (
+                    <dd className="font-semibold tabular-nums" title={detailStableTopTitle}>
+                      {rankPerf?.stableRankLabel ? (
+                        <>
+                          <RankLabel
+                            level={rankPerf.stableRankColorLevel}
+                            className="font-bold"
+                            fallbackColor="#cbd5e1"
+                          >
+                            {rankPerf.stableRankLabel}
+                          </RankLabel>
+                          {rankPerf.nextStableRankLabel &&
+                            rankPerf.stableRankLabel !== '初心' &&
+                            rankPerf.stableRankProgress !== null && (
+                              <span className="font-normal text-slate-400">
+                                {' '}
+                                ({Math.round(rankPerf.stableRankProgress * 100)}%)
+                              </span>
+                            )}
+                          {detailStableTopLabel && (
+                            <span className="ml-1.5 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80">
+                              {detailStableTopLabel}
+                            </span>
+                          )}
+                          {rankPerf.isLowSample && (
+                            <span className="font-normal text-amber-300"> ?</span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-slate-300">—</span>
                       )}
-                    </>
-                  ) : (
-                    <span className="text-slate-300">—</span>
-                  )}
-                </dd>
+                    </dd>
+                  );
+                })()}
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <dt className="text-slate-400">トップ率</dt>

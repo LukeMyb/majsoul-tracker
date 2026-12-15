@@ -87,6 +87,17 @@ export type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './a
 export { computeRankPerformance } from './rankPerformance.js';
 export type { RankPerformanceSummary } from './rankPerformance.js';
 
+export {
+  computeRankTopPercent,
+  formatTopPercent,
+  parseAmaeLevelStatistics,
+} from './levelDistribution.js';
+export type {
+  LevelDistributionBucket,
+  LevelDistributionSnapshot,
+  RankTopPercentResult,
+} from './levelDistribution.js';
+
 export { buildPaifuUrl, computeBasicDiff, computeExtendedDiff } from './api.js';
 export type {
   BasicStatsDiff,
@@ -100,6 +111,7 @@ export type {
   CurrentRankStatus,
   ExtendedStatsDiff,
   GameTypeDateRange,
+  LevelStatisticsResponse,
   MatchesResponse,
   MatchListItem,
   MatchSeriesPoint,
