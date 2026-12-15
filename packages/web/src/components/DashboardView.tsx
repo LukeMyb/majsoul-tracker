@@ -35,7 +35,10 @@ import {
   buildRankBoundaryLines,
   buildRankColorPieces,
   DEFAULT_PT_LINE_COLOR,
+  formatLevelTooltipHtml,
+  getLevelBarStyle,
   getLevelColor,
+  getLevelTextStyle,
 } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
@@ -346,8 +349,10 @@ export function DashboardView({
 
     const totalGradingScore = matched.reduce((acc, p) => acc + p.gradingScore, 0);
     const avgRank = matched.reduce((acc, p) => acc + p.rank, 0) / matched.length;
-    const startLevelLabel = formatLevelLabel(matched[0]?.level);
-    const endLevelLabel = formatLevelLabel(matched[matched.length - 1]?.level);
+    const startLevel = matched[0]?.level ?? null;
+    const endLevel = matched[matched.length - 1]?.level ?? null;
+    const startLevelLabel = formatLevelLabel(startLevel);
+    const endLevelLabel = formatLevelLabel(endLevel);
     const nextRecent = matched.length;
     const nextSkip = skipMatches + (series.length - 1 - endIdx);
 
@@ -359,6 +364,8 @@ export function DashboardView({
       matchCount: matched.length,
       totalGradingScore,
       avgRank,
+      startLevel,
+      endLevel,
       startLevelLabel,
       endLevelLabel,
       nextRecent,
@@ -787,7 +794,7 @@ export function DashboardView({
                   ? ` <strong>${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt</strong>`
                   : '';
               lines.push(
-                `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr} <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+                `<div>段位: ${formatLevelTooltipHtml(point.level, levelLabel)}${inRankStr} <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
               );
               if (point.levelPt !== null && point.levelMaxPt !== null) {
                 const remain = Math.max(0, point.levelMaxPt - point.levelPt);
@@ -805,7 +812,7 @@ export function DashboardView({
                     ? ` <span style="color:#94a3b8;">(${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt)</span>`
                     : '';
                 lines.push(
-                  `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr}</div>`,
+                  `<div>段位: ${formatLevelTooltipHtml(point.level, levelLabel)}${inRankStr}</div>`,
                 );
               }
             }
@@ -1371,7 +1378,8 @@ export function DashboardView({
 
           {/* 段位パフォーマンス（現在段位ptバー1本 ＋ 安定段位・期待値フラット2列） */}
           {(() => {
-            const curColor = currentRank ? getLevelColor(currentRank.level) : '#94a3b8';
+            const curTextStyle = getLevelTextStyle(currentRank?.level);
+            const curBarStyle = getLevelBarStyle(currentRank?.level);
             const curPct = currentRank ? Math.round(currentRank.progress * 100) : null;
             const refMode =
               rankPerf?.referenceModeId !== null && rankPerf?.referenceModeId !== undefined
@@ -1393,11 +1401,7 @@ export function DashboardView({
                 ? Math.ceil(currentRank.remainingPt / expPt)
                 : null;
 
-            const stableColor =
-              rankPerf?.stableRankColorLevel !== null &&
-              rankPerf?.stableRankColorLevel !== undefined
-                ? getLevelColor(rankPerf.stableRankColorLevel)
-                : '#94a3b8';
+            const stableTextStyle = getLevelTextStyle(rankPerf?.stableRankColorLevel);
             const stableProgressPct =
               rankPerf?.stableRankProgress !== null &&
               rankPerf?.stableRankProgress !== undefined
@@ -1439,8 +1443,8 @@ export function DashboardView({
                     <div className="flex items-baseline gap-2">
                       <span className="text-xs font-medium text-slate-400">現在段位</span>
                       <span
-                        className="text-sm font-bold tabular-nums"
-                        style={{ color: curColor }}
+                        className="inline-block text-sm font-bold tabular-nums"
+                        style={curTextStyle}
                       >
                         {currentRank?.levelLabel ?? '—'}
                       </span>
@@ -1456,7 +1460,12 @@ export function DashboardView({
                         </span>
                       </div>
                     ) : currentRank?.isKonten ? (
-                      <span className="text-[11px] text-violet-300">魂天到達済み</span>
+                      <span
+                        className="text-[11px] font-medium"
+                        style={{ color: getLevelColor(currentRank.level) }}
+                      >
+                        魂天到達済み
+                      </span>
                     ) : null}
                   </div>
 
@@ -1465,7 +1474,7 @@ export function DashboardView({
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                         <div
                           className="h-full rounded-full transition-all duration-300"
-                          style={{ width: `${curPct}%`, backgroundColor: curColor }}
+                          style={{ width: `${curPct}%`, ...curBarStyle }}
                         />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] tabular-nums">
@@ -1509,8 +1518,8 @@ export function DashboardView({
                     </div>
                     <div className="mt-0.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
                       <span
-                        className="whitespace-nowrap text-base font-bold tabular-nums"
-                        style={{ color: stableColor }}
+                        className="inline-block whitespace-nowrap text-base font-bold tabular-nums"
+                        style={stableTextStyle}
                       >
                         {rankPerf?.stableRankLabel ?? '—'}
                       </span>
@@ -1757,7 +1766,11 @@ export function DashboardView({
                     >
                       <span
                         className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: tier.color }}
+                        style={{
+                          backgroundColor: tier.color,
+                          backgroundImage: tier.textGradient,
+                          boxShadow: `0 0 6px ${tier.glowColor}`,
+                        }}
                       />
                       {tier.label}
                     </span>
@@ -1878,10 +1891,31 @@ export function DashboardView({
                 </strong>
               </span>
               {brushPreview.startLevelLabel && brushPreview.endLevelLabel && (
-                <span className="text-slate-400">
-                  {brushPreview.startLevelLabel === brushPreview.endLevelLabel
-                    ? brushPreview.startLevelLabel
-                    : `${brushPreview.startLevelLabel} → ${brushPreview.endLevelLabel}`}
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  {brushPreview.startLevelLabel === brushPreview.endLevelLabel ? (
+                    <span
+                      className="inline-block font-semibold"
+                      style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                    >
+                      {brushPreview.startLevelLabel}
+                    </span>
+                  ) : (
+                    <>
+                      <span
+                        className="inline-block font-semibold"
+                        style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                      >
+                        {brushPreview.startLevelLabel}
+                      </span>
+                      <span>→</span>
+                      <span
+                        className="inline-block font-semibold"
+                        style={getLevelTextStyle(brushPreview.endLevel, '#cbd5e1')}
+                      >
+                        {brushPreview.endLevelLabel}
+                      </span>
+                    </>
+                  )}
                 </span>
               )}
             </div>
@@ -2189,25 +2223,30 @@ export function DashboardView({
               </div>
               <div className="flex items-center justify-between py-1.5">
                 <dt className="text-slate-400">安定段位</dt>
-                <dd
-                  className="font-semibold tabular-nums"
-                  style={{
-                    color:
-                      rankPerf?.stableRankColorLevel !== null &&
-                      rankPerf?.stableRankColorLevel !== undefined
-                        ? getLevelColor(rankPerf.stableRankColorLevel)
-                        : '#cbd5e1',
-                  }}
-                >
-                  {rankPerf?.stableRankLabel
-                    ? `${rankPerf.stableRankLabel}${
-                        rankPerf.nextStableRankLabel &&
+                <dd className="font-semibold tabular-nums">
+                  {rankPerf?.stableRankLabel ? (
+                    <>
+                      <span
+                        className="inline-block"
+                        style={getLevelTextStyle(rankPerf.stableRankColorLevel, '#cbd5e1')}
+                      >
+                        {rankPerf.stableRankLabel}
+                      </span>
+                      {rankPerf.nextStableRankLabel &&
                         rankPerf.stableRankLabel !== '雀士1未満' &&
-                        rankPerf.stableRankProgress !== null
-                          ? ` (${Math.round(rankPerf.stableRankProgress * 100)}%)`
-                          : ''
-                      }${rankPerf.isLowSample ? ' ?' : ''}`
-                    : '—'}
+                        rankPerf.stableRankProgress !== null && (
+                          <span className="font-normal text-slate-400">
+                            {' '}
+                            ({Math.round(rankPerf.stableRankProgress * 100)}%)
+                          </span>
+                        )}
+                      {rankPerf.isLowSample && (
+                        <span className="font-normal text-amber-300"> ?</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-slate-300">—</span>
+                  )}
                 </dd>
               </div>
               <div className="flex items-center justify-between py-1.5">

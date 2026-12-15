@@ -18,7 +18,7 @@ import type {
 } from '@majsoul-tracker/shared';
 import appIconUrl from '../assets/app-icon-64.png?inline';
 import { formatIsoToJst } from '../lib/format.js';
-import { getLevelColor } from '../lib/rankChart.js';
+import { getLevelBarStyle, getLevelDotStyle, getLevelTextStyle } from '../lib/rankChart.js';
 
 export type ActiveTab = 'dashboard' | 'compare' | 'trends' | 'luckSkill';
 
@@ -103,11 +103,11 @@ export function Header({
               >
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: getLevelColor(currentRank.level) }}
+                  style={getLevelDotStyle(currentRank.level)}
                 />
                 <span
-                  className="font-semibold"
-                  style={{ color: getLevelColor(currentRank.level) }}
+                  className="inline-block font-semibold"
+                  style={getLevelTextStyle(currentRank.level)}
                 >
                   {currentRank.levelLabel}
                 </span>
@@ -124,7 +124,7 @@ export function Header({
                         className="block h-full rounded-full"
                         style={{
                           width: `${Math.round(currentRank.progress * 100)}%`,
-                          backgroundColor: getLevelColor(currentRank.level),
+                          ...getLevelBarStyle(currentRank.level),
                         }}
                       />
                     </span>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowRight, CalendarRange, Flag, X } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
 import { daysAgoJst, formatLevelLabel, GAME_TYPE_META, todayJst } from '@majsoul-tracker/shared';
@@ -22,7 +23,9 @@ import {
   buildRankBoundaryLines,
   buildRankColorPieces,
   DEFAULT_PT_LINE_COLOR,
+  formatLevelTooltipHtml,
   getLevelColor,
+  getLevelTextStyle,
 } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { BetterDirection, MetricFormat } from '../lib/statsCatalog.js';
@@ -235,8 +238,10 @@ export function CompareView({
 
     const totalGradingScore = matched.reduce((acc, p) => acc + p.gradingScore, 0);
     const avgRank = matched.reduce((acc, p) => acc + p.rank, 0) / matched.length;
-    const startLevelLabel = formatLevelLabel(matched[0]?.level);
-    const endLevelLabel = formatLevelLabel(matched[matched.length - 1]?.level);
+    const startLevel = matched[0]?.level ?? null;
+    const endLevel = matched[matched.length - 1]?.level ?? null;
+    const startLevelLabel = formatLevelLabel(startLevel);
+    const endLevelLabel = formatLevelLabel(endLevel);
     const nextCount = matched.length;
     const nextSkip = rankSeries.length - 1 - endIdx;
 
@@ -248,6 +253,8 @@ export function CompareView({
       matchCount: matched.length,
       totalGradingScore,
       avgRank,
+      startLevel,
+      endLevel,
       startLevelLabel,
       endLevelLabel,
       nextCount,
@@ -478,7 +485,7 @@ export function CompareView({
                 ? ` <strong>${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt</strong>`
                 : '';
             lines.push(
-              `<div>段位: <strong style="color:${levelColor};">${levelLabel}</strong>${inRankStr} <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+              `<div>段位: ${formatLevelTooltipHtml(point.level, levelLabel)}${inRankStr} <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
             );
           } else {
             lines.push(
@@ -723,10 +730,36 @@ export function CompareView({
   const extB = data?.periodB.overview.extended;
   const extDiff = data?.diff.extended;
 
+  const renderStableRankCell = (
+    rankPerf: NonNullable<CompareResponse['periodA']['overview']['rankPerformance']> | undefined,
+    fallbackColor: string,
+  ): ReactNode => {
+    if (!rankPerf?.stableRankLabel) return '—';
+    return (
+      <>
+        <span
+          className="inline-block font-semibold"
+          style={getLevelTextStyle(rankPerf.stableRankColorLevel, fallbackColor)}
+        >
+          {rankPerf.stableRankLabel}
+        </span>
+        {rankPerf.nextStableRankLabel &&
+          rankPerf.stableRankLabel !== '雀士1未満' &&
+          rankPerf.stableRankProgress !== null && (
+            <span className="font-normal text-slate-400">
+              {' '}
+              ({Math.round(rankPerf.stableRankProgress * 100)}%)
+            </span>
+          )}
+        {rankPerf.isLowSample && <span className="font-normal text-amber-300"> ?</span>}
+      </>
+    );
+  };
+
   const basicRows: Array<{
     label: string;
-    a: string;
-    b: string;
+    a: ReactNode;
+    b: ReactNode;
     diffText: string;
     diffColor: string;
   }> = [
@@ -767,24 +800,8 @@ export function CompareView({
     },
     {
       label: '安定段位',
-      a: rankPerfA?.stableRankLabel
-        ? `${rankPerfA.stableRankLabel}${
-            rankPerfA.nextStableRankLabel &&
-            rankPerfA.stableRankLabel !== '雀士1未満' &&
-            rankPerfA.stableRankProgress !== null
-              ? ` (${Math.round(rankPerfA.stableRankProgress * 100)}%)`
-              : ''
-          }${rankPerfA.isLowSample ? ' ?' : ''}`
-        : '—',
-      b: rankPerfB?.stableRankLabel
-        ? `${rankPerfB.stableRankLabel}${
-            rankPerfB.nextStableRankLabel &&
-            rankPerfB.stableRankLabel !== '雀士1未満' &&
-            rankPerfB.stableRankProgress !== null
-              ? ` (${Math.round(rankPerfB.stableRankProgress * 100)}%)`
-              : ''
-          }${rankPerfB.isLowSample ? ' ?' : ''}`
-        : '—',
+      a: renderStableRankCell(rankPerfA, '#cbd5e1'),
+      b: renderStableRankCell(rankPerfB, '#f1f5f9'),
       diffText:
         stableRankDiff !== null ? `${formatSignedDecimal(stableRankDiff, 1)} 段` : '—',
       diffColor: getDiffColorClass(stableRankDiff, 'higher'),
@@ -1120,7 +1137,11 @@ export function CompareView({
                 <span key={tier.label} className="inline-flex items-center gap-1 text-slate-300">
                   <span
                     className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: tier.color }}
+                    style={{
+                      backgroundColor: tier.color,
+                      backgroundImage: tier.textGradient,
+                      boxShadow: `0 0 6px ${tier.glowColor}`,
+                    }}
                   />
                   {tier.label}
                 </span>
@@ -1171,10 +1192,31 @@ export function CompareView({
                 </strong>
               </span>
               {brushPreview.startLevelLabel && brushPreview.endLevelLabel && (
-                <span className="text-slate-400">
-                  {brushPreview.startLevelLabel === brushPreview.endLevelLabel
-                    ? brushPreview.startLevelLabel
-                    : `${brushPreview.startLevelLabel} → ${brushPreview.endLevelLabel}`}
+                <span className="inline-flex items-center gap-1 text-slate-400">
+                  {brushPreview.startLevelLabel === brushPreview.endLevelLabel ? (
+                    <span
+                      className="inline-block font-semibold"
+                      style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                    >
+                      {brushPreview.startLevelLabel}
+                    </span>
+                  ) : (
+                    <>
+                      <span
+                        className="inline-block font-semibold"
+                        style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                      >
+                        {brushPreview.startLevelLabel}
+                      </span>
+                      <span>→</span>
+                      <span
+                        className="inline-block font-semibold"
+                        style={getLevelTextStyle(brushPreview.endLevel, '#cbd5e1')}
+                      >
+                        {brushPreview.endLevelLabel}
+                      </span>
+                    </>
+                  )}
                 </span>
               )}
             </div>
