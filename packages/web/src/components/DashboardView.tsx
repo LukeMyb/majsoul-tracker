@@ -1416,7 +1416,7 @@ export function DashboardView({
               const baseLabel =
                 rankPerf.stableRankLabel === '魂天'
                   ? '雀聖3'
-                  : rankPerf.stableRankLabel === '雀士1未満'
+                  : rankPerf.stableRankLabel === '初心'
                     ? '雀士1'
                     : rankPerf.stableRankLabel;
               tooltipParts.push(
@@ -1427,7 +1427,7 @@ export function DashboardView({
               rankPerf?.nextStableRankLabel &&
               rankPerf.stableRankNextPt !== null &&
               rankPerf.stableRankNextPt !== undefined &&
-              rankPerf.stableRankLabel !== '雀士1未満'
+              rankPerf.stableRankLabel !== '初心'
             ) {
               tooltipParts.push(
                 `${rankPerf.nextStableRankLabel}基準: ${formatSignedDecimal(rankPerf.stableRankNextPt, 1)} pt/戦`,
@@ -1525,7 +1525,7 @@ export function DashboardView({
                       </span>
                       {rankPerf?.nextStableRankLabel &&
                         stableProgressPct !== null &&
-                        rankPerf.stableRankLabel !== '雀士1未満' && (
+                        rankPerf.stableRankLabel !== '初心' && (
                           <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
                             {stableProgressPct}% → {rankPerf.nextStableRankLabel}
                           </span>
@@ -2233,7 +2233,7 @@ export function DashboardView({
                         {rankPerf.stableRankLabel}
                       </span>
                       {rankPerf.nextStableRankLabel &&
-                        rankPerf.stableRankLabel !== '雀士1未満' &&
+                        rankPerf.stableRankLabel !== '初心' &&
                         rankPerf.stableRankProgress !== null && (
                           <span className="font-normal text-slate-400">
                             {' '}

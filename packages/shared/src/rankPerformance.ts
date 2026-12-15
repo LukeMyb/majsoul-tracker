@@ -17,11 +17,11 @@ export interface RankPerformanceSummary {
   readonly actualAvgGradingPt: number | null;
   /** 安定段位の連続インデックス（期間比較の差分計算用: 雀士1=1.0 〜 雀聖3=12.0 〜 魂天=13.0+） */
   readonly stableRankIndex: number | null;
-  /** 安定段位の整数ラベル（雀士1〜雀聖3 / 魂天 / 雀士1未満） */
+  /** 安定段位の整数ラベル（初心 / 雀士1〜雀聖3 / 魂天） */
   readonly stableRankLabel: string | null;
   /** 次の段位ラベル（魂天の場合は null） */
   readonly nextStableRankLabel: string | null;
-  /** 現在の安定段位から次段位までの進捗率（0〜1。魂天は 1、雀士1未満は 0） */
+  /** 現在の安定段位から次段位までの進捗率（0〜1。魂天は 1、初心は 0） */
   readonly stableRankProgress: number | null;
   /** 安定段位（魂天の場合は雀聖3基準）で打ち続けた場合の1戦あたり期待pt */
   readonly stableRankCurrentPt: number | null;
@@ -145,7 +145,7 @@ interface ResolvedStableRank {
 }
 
 /**
- * 均衡ラスペナルティ値（正値）から整数段位（雀士1〜雀聖3 / 魂天 / 雀士1未満）と
+ * 均衡ラスペナルティ値（正値）から整数段位（初心 / 雀士1〜雀聖3 / 魂天）と
  * 次段位までの進捗率（0〜1）を算出する。
  */
 function resolveStableRank(
@@ -157,12 +157,12 @@ function resolveStableRank(
   const minP = steps[0]!;
   const maxP = steps[steps.length - 1]!;
 
-  // 雀士1 未満
+  // 初心（雀士1 未満）
   if (equilibriumPenalty < minP) {
     const firstDiff = steps[1]! - steps[0]! || extensionStep;
     return {
       index: 1 - (minP - equilibriumPenalty) / firstDiff,
-      label: '雀士1未満',
+      label: '初心',
       nextLabel: RANK_STEP_METAS[0]!.label,
       progress: 0,
       colorLevel: 101,

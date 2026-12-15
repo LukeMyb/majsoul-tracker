@@ -744,7 +744,7 @@ export function CompareView({
           {rankPerf.stableRankLabel}
         </span>
         {rankPerf.nextStableRankLabel &&
-          rankPerf.stableRankLabel !== '雀士1未満' &&
+          rankPerf.stableRankLabel !== '初心' &&
           rankPerf.stableRankProgress !== null && (
             <span className="font-normal text-slate-400">
               {' '}

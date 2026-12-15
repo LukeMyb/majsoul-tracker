@@ -92,13 +92,14 @@ describe('computeRankPerformance', () => {
     expect(res.expectedGradingPt).toBeCloseTo(92.5, 5);
   });
 
-  it('returns 雀士1未満 when equilibrium penalty is below Novice/Adept 1', () => {
+  it('returns 初心 when equilibrium penalty is below Adept 1', () => {
     const matches = [
       { modeId: 12 as const, rank: 4, score: 5000, gradingScore: -200 },
       { modeId: 12 as const, rank: 4, score: 5000, gradingScore: -200 },
     ];
     const res = computeRankPerformance('pl4', matches, 10401);
-    expect(res.stableRankLabel).toBe('雀士1未満');
+    expect(res.stableRankLabel).toBe('初心');
+    expect(res.stableRankColorLevel).toBe(101);
     expect(res.nextStableRankLabel).toBe('雀士1');
     expect(res.stableRankProgress).toBe(0);
   });
