@@ -716,6 +716,198 @@ describe('server REST API', () => {
     expect(bodyStale.series.map((p) => p.levelPt)).toEqual([763]);
   });
 
+  it('GET /api/matches keeps accurate levelPt without false maxPt clamping when mode filter excludes other rooms or untracked rooms exist', async () => {
+    const app = makeApp();
+
+    // 既存データ (2026-11-01, 2026-11-10) と干渉しない別時期のシナリオを構築:
+    // 1) 2025-01-01 玉東(23) 雀豪1: 1400 + 100 = 1500
+    // 2) 2025-01-02 金東(21) で降段→再昇段 (20401 -> 20303 -> 20401)
+    // 3) 2025-02-01 玉東(23) 雀豪1: 再昇段後 1400 + 100 = 1500 (卓フィルタでは 20401 のまま継続に見える)
+    // 4) 2025-02-02 金東(21) で -400pt (実pt 1500 -> 1100)
+    // 5) 2025-02-10 玉南(24) 2戦:
+    //    - 1戦目 +1600 (実pt 1100 -> 2700; もし金東の -400 を無視すると 1500+1600=3100 -> 2800 張り付きになる)
+    //    - 2戦目 +150  (実pt 2700 -> 2850 -> 2800 ここで実際に昇段)
+    // 6) 2025-02-11 玉南(24) 雀豪2: 1600 + 200 = 1800
+    // 7) 2025-03-01 玉南(24) 雀豪2: 間に銀の間など未収録卓で -500pt されたケース（daily_stats アンカーで 1300 へ補正）
+    repo.upsertMatches([
+      {
+        uuid: 'mf-1',
+        gameType: 'pl3',
+        startTime: 1735689600,
+        endTime: 1735690200,
+        dateJst: '2025-01-01',
+        modeId: 23,
+        rank: 1,
+        score: 50000,
+        gradingScore: 100,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20401 }] }),
+      },
+      {
+        uuid: 'mf-gold-demote',
+        gameType: 'pl3',
+        startTime: 1735776000,
+        endTime: 1735776600,
+        dateJst: '2025-01-02',
+        modeId: 21,
+        rank: 3,
+        score: 10000,
+        gradingScore: -1500,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20401 }] }),
+      },
+      {
+        uuid: 'mf-gold-repromote',
+        gameType: 'pl3',
+        startTime: 1735862400,
+        endTime: 1735863000,
+        dateJst: '2025-01-03',
+        modeId: 21,
+        rank: 1,
+        score: 60000,
+        gradingScore: 1000,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20303 }] }),
+      },
+      {
+        uuid: 'mf-2',
+        gameType: 'pl3',
+        startTime: 1738368000,
+        endTime: 1738368600,
+        dateJst: '2025-02-01',
+        modeId: 23,
+        rank: 1,
+        score: 50000,
+        gradingScore: 100,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20401 }] }),
+      },
+      {
+        uuid: 'mf-gold-loss',
+        gameType: 'pl3',
+        startTime: 1738454400,
+        endTime: 1738455000,
+        dateJst: '2025-02-02',
+        modeId: 21,
+        rank: 3,
+        score: 5000,
+        gradingScore: -400,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20401 }] }),
+      },
+      {
+        uuid: 'mf-3',
+        gameType: 'pl3',
+        startTime: 1739145600,
+        endTime: 1739146200,
+        dateJst: '2025-02-10',
+        modeId: 24,
+        rank: 1,
+        score: 80000,
+        gradingScore: 1600,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20401 }] }),
+      },
+      {
+        uuid: 'mf-4',
+        gameType: 'pl3',
+        startTime: 1739149200,
+        endTime: 1739149800,
+        dateJst: '2025-02-10',
+        modeId: 24,
+        rank: 1,
+        score: 55000,
+        gradingScore: 150,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20401 }] }),
+      },
+      {
+        uuid: 'mf-5',
+        gameType: 'pl3',
+        startTime: 1739232000,
+        endTime: 1739232600,
+        dateJst: '2025-02-11',
+        modeId: 24,
+        rank: 1,
+        score: 55000,
+        gradingScore: 200,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+      {
+        uuid: 'mf-6',
+        gameType: 'pl3',
+        startTime: 1740787200,
+        endTime: 1740787800,
+        dateJst: '2025-03-01',
+        modeId: 24,
+        rank: 1,
+        score: 55000,
+        gradingScore: 200,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 20402 }] }),
+      },
+    ]);
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2025-02-10',
+      modeId: 24,
+      matchCount: 2,
+      roundCount: 16,
+      statsJson: JSON.stringify({
+        count: 2,
+        rank_rates: [1, 0, 0],
+        rank_avg_score: [67500, null, null],
+        avg_rank: 1,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 20401, score: 2700, delta: 150 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 16 }),
+      updatedAt: '2025-02-10T23:59:00.000Z',
+    });
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2025-02-11',
+      modeId: 24,
+      matchCount: 1,
+      roundCount: 8,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [1, 0, 0],
+        rank_avg_score: [55000, null, null],
+        avg_rank: 1,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 20402, score: 1600, delta: 200 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 8 }),
+      updatedAt: '2025-02-11T23:59:00.000Z',
+    });
+
+    repo.upsertDailyStats({
+      gameType: 'pl3',
+      dateJst: '2025-03-01',
+      modeId: 24,
+      matchCount: 1,
+      roundCount: 8,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [1, 0, 0],
+        rank_avg_score: [55000, null, null],
+        avg_rank: 1,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 20402, score: 1300, delta: 200 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 8 }),
+      updatedAt: '2025-03-01T23:59:00.000Z',
+    });
+
+    // 玉東・玉南 (23,24) のみでフィルタしても、金東の増減・降段再昇段や未収録卓のズレを反映した実ptになる
+    const res = await app.request(
+      '/api/matches?gameType=pl3&modes=23,24&from=2025-01-01&to=2025-03-01',
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as MatchesResponse;
+    expect(body.series.map((p) => p.uuid)).toEqual(['mf-1', 'mf-2', 'mf-3', 'mf-4', 'mf-5', 'mf-6']);
+    // mf-3 は 2800 張り付きにならず 2700、mf-4 の実際の昇段戦でのみ 2800 になり、mf-6 はアンカー補正で 1500
+    expect(body.series.map((p) => p.levelPt)).toEqual([1500, 1500, 2700, 2800, 1800, 1500]);
+  });
+
   it('CRUD /api/players manages guest DBs and isolates queries by playerId', async () => {
     const app = makeApp();
     const guestId = 20000099;

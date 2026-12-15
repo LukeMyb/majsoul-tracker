@@ -369,126 +369,228 @@ function getBucketKey(dateJst: string, granularity: TrendGranularity): string {
   return `${y}-${m}-${dd}`;
 }
 
-function resolveInitialInRankPt(params: {
-  readonly firstMatch: MatchRecord;
-  readonly firstLevel: number;
-  readonly firstSpec: ReturnType<typeof getLevelPtSpec> & {};
-  readonly playerId: number;
-  readonly dailyStatByKey: ReadonlyMap<string, DailyStatsRecord>;
-  readonly firstDateAllMatches: readonly MatchRecord[];
-}): number {
-  const { firstMatch, firstLevel, firstSpec, playerId, dailyStatByKey, firstDateAllMatches } =
-    params;
-  const firstKey = `${firstMatch.dateJst}#${firstMatch.modeId}`;
-  const firstDaily = dailyStatByKey.get(firstKey);
-  const firstDailyLevel: PlayerLevel | undefined = firstDaily?.stats.level;
+const RANK_PT_EPSILON = 1e-6;
 
-  if (
-    !firstDaily ||
-    !firstDailyLevel ||
-    firstDailyLevel.id !== firstLevel ||
-    firstDaily.matchCount <= 0
-  ) {
-    return firstSpec.initPt;
+interface ResolvedMatchRankPt {
+  readonly level: number;
+  readonly beforePt: number;
+  readonly afterPt: number;
+  readonly maxPt: number;
+  readonly stackedBasePt: number;
+}
+
+function clampPt(value: number, maxPt: number): number {
+  return Math.max(0, Math.min(maxPt, value));
+}
+
+/**
+ * 同一 gameType の全卓対局履歴と全 daily_stats のアンカー情報から、
+ * 各対局（uuid）時点の正確な段位内pt（対局前・対局後）を算出する。
+ *
+ * - daily_stats.stats.level は (dateJst, modeId) の matchCount 番目の対局時点の
+ *   (対局前pt=score, 今回増減=delta) を保持しているため、これを基準点（アンカー）として扱う。
+ * - 卓フィルタで他卓の対局が除外されても、全卓タイムライン上で算出することで
+ *   他卓での増減や降段・再昇段によるズレ・上限張り付きを防ぐ。
+ * - アンカー間に牌譜屋未収録卓（銀の間など）の対局が挟まって積算が一致しない場合は、
+ *   区間内で最も時間間隔が大きい箇所で前後アンカーから順算／逆算を切り替える。
+ */
+function resolveRankPtTimeline(
+  timelineMatches: readonly MatchRecord[],
+  playerId: number,
+  timelineDailyStats: readonly DailyStatsRecord[],
+): Map<string, ResolvedMatchRankPt> {
+  const result = new Map<string, ResolvedMatchRankPt>();
+  const n = timelineMatches.length;
+  if (n === 0) {
+    return result;
   }
 
-  const firstIdx = firstDateAllMatches.findIndex((m) => m.uuid === firstMatch.uuid);
-  if (firstIdx === -1) {
-    return firstSpec.initPt;
+  const levels = timelineMatches.map((m) => extractPlayerLevel(m.rawJson, playerId));
+  const dailyStatByKey = new Map<string, DailyStatsRecord>();
+  for (const d of timelineDailyStats) {
+    dailyStatByKey.set(`${d.dateJst}#${d.modeId}`, d);
   }
 
-  // daily_stats.stats.level はその日の当該モードの matchCount 番目の対局時点の
-  // (対局前pt=score, 今回増減=delta) を保持しているため、その対局を基準点として逆算・順算する。
-  let modeSeen = 0;
-  let anchorIdx = -1;
-  for (let j = 0; j < firstDateAllMatches.length; j += 1) {
-    if (firstDateAllMatches[j]!.modeId === firstMatch.modeId) {
-      modeSeen += 1;
-      if (modeSeen === firstDaily.matchCount) {
-        anchorIdx = j;
-        break;
+  // 各 (dateJst, modeId) の matchCount 番目の対局が daily_stats.stats.level と整合する場合にアンカー登録
+  const seenByDayMode = new Map<string, number>();
+  const anchors = new Map<number, number>();
+  for (let i = 0; i < n; i += 1) {
+    const m = timelineMatches[i]!;
+    const key = `${m.dateJst}#${m.modeId}`;
+    const seen = (seenByDayMode.get(key) ?? 0) + 1;
+    seenByDayMode.set(key, seen);
+
+    const daily = dailyStatByKey.get(key);
+    const dailyLevel: PlayerLevel | undefined = daily?.stats.level;
+    if (!daily || !dailyLevel || daily.matchCount <= 0 || seen !== daily.matchCount) {
+      continue;
+    }
+
+    const lv = levels[i] ?? null;
+    if (lv !== null && lv === dailyLevel.id && Math.abs(m.gradingScore - dailyLevel.delta) <= RANK_PT_EPSILON) {
+      anchors.set(i, dailyLevel.score);
+    }
+  }
+
+  const beforePts: Array<number | null> = Array.from({ length: n }, () => null);
+  const afterPts: Array<number | null> = Array.from({ length: n }, () => null);
+
+  let idx = 0;
+  let prevNonNullLevel: number | null = null;
+
+  while (idx < n) {
+    const level = levels[idx] ?? null;
+    const spec = getLevelPtSpec(level);
+    if (level === null || !spec) {
+      idx += 1;
+      continue;
+    }
+
+    const runStart = idx;
+    while (idx < n && levels[idx] === level) {
+      idx += 1;
+    }
+    const runEnd = idx - 1;
+    const hasPrevTransition = prevNonNullLevel !== null && prevNonNullLevel !== level;
+    prevNonNullLevel = level;
+
+    const { initPt, maxPt, stackedBasePt } = spec;
+    const runAnchors: number[] = [];
+    for (let k = runStart; k <= runEnd; k += 1) {
+      if (anchors.has(k)) {
+        runAnchors.push(k);
+      }
+    }
+
+    const propagateForward = (startIdx: number, endIdx: number, startBeforePt: number): void => {
+      let cur = clampPt(startBeforePt, maxPt);
+      for (let k = startIdx; k <= endIdx; k += 1) {
+        beforePts[k] = cur;
+        const nxt = clampPt(cur + timelineMatches[k]!.gradingScore, maxPt);
+        afterPts[k] = nxt;
+        cur = nxt;
+      }
+    };
+
+    const propagateBackward = (startIdx: number, endIdx: number, endBeforePt: number): void => {
+      const clampedEndBefore = clampPt(endBeforePt, maxPt);
+      beforePts[endIdx] = clampedEndBefore;
+      afterPts[endIdx] = clampPt(clampedEndBefore + timelineMatches[endIdx]!.gradingScore, maxPt);
+      let curAfter = clampedEndBefore;
+      for (let k = endIdx - 1; k >= startIdx; k -= 1) {
+        const prevBefore = clampPt(curAfter - timelineMatches[k]!.gradingScore, maxPt);
+        beforePts[k] = prevBefore;
+        afterPts[k] = clampPt(prevBefore + timelineMatches[k]!.gradingScore, maxPt);
+        curAfter = prevBefore;
+      }
+    };
+
+    const findLargestGapSplit = (leftIdx: number, rightIdx: number): number => {
+      let bestSplit = rightIdx;
+      let bestGap = -Infinity;
+      for (let k = leftIdx + 1; k <= rightIdx; k += 1) {
+        const gap = timelineMatches[k]!.startTime - timelineMatches[k - 1]!.endTime;
+        if (gap > bestGap) {
+          bestGap = gap;
+          bestSplit = k;
+        }
+      }
+      return bestSplit;
+    };
+
+    if (runAnchors.length === 0) {
+      propagateForward(runStart, runEnd, initPt);
+    } else {
+      // 1) 区間先頭 〜 最初のアンカー
+      const firstAnchor = runAnchors[0]!;
+      const firstAnchorBefore = anchors.get(firstAnchor)!;
+      if (firstAnchor === runStart) {
+        propagateBackward(firstAnchor, firstAnchor, firstAnchorBefore);
+      } else if (hasPrevTransition) {
+        let sim = clampPt(initPt, maxPt);
+        for (let k = runStart; k < firstAnchor; k += 1) {
+          sim = clampPt(sim + timelineMatches[k]!.gradingScore, maxPt);
+        }
+        if (Math.abs(sim - firstAnchorBefore) <= RANK_PT_EPSILON) {
+          propagateForward(runStart, firstAnchor, initPt);
+        } else {
+          const split = findLargestGapSplit(runStart, firstAnchor);
+          if (split > runStart) {
+            propagateForward(runStart, split - 1, initPt);
+          }
+          propagateBackward(split, firstAnchor, firstAnchorBefore);
+        }
+      } else {
+        propagateBackward(runStart, firstAnchor, firstAnchorBefore);
+      }
+
+      // 2) 連続するアンカー間
+      for (let s = 0; s < runAnchors.length - 1; s += 1) {
+        const a1 = runAnchors[s]!;
+        const a2 = runAnchors[s + 1]!;
+        const a2Before = anchors.get(a2)!;
+        const startAfterA1 = afterPts[a1]!;
+
+        let sim = startAfterA1;
+        for (let k = a1 + 1; k < a2; k += 1) {
+          sim = clampPt(sim + timelineMatches[k]!.gradingScore, maxPt);
+        }
+
+        if (Math.abs(sim - a2Before) <= RANK_PT_EPSILON) {
+          propagateForward(a1 + 1, a2, startAfterA1);
+        } else {
+          const split = findLargestGapSplit(a1, a2);
+          if (split > a1 + 1) {
+            propagateForward(a1 + 1, split - 1, startAfterA1);
+          }
+          propagateBackward(split, a2, a2Before);
+        }
+      }
+
+      // 3) 最後のアンカー 〜 区間末尾（daily_stats 未同期・遅延分）
+      const lastAnchor = runAnchors[runAnchors.length - 1]!;
+      if (lastAnchor < runEnd) {
+        propagateForward(lastAnchor + 1, runEnd, afterPts[lastAnchor]!);
+      }
+    }
+
+    for (let k = runStart; k <= runEnd; k += 1) {
+      const b = beforePts[k];
+      const a = afterPts[k];
+      if (b !== null && a !== null) {
+        result.set(timelineMatches[k]!.uuid, {
+          level,
+          beforePt: b,
+          afterPt: a,
+          maxPt,
+          stackedBasePt,
+        });
       }
     }
   }
-  if (anchorIdx === -1) {
-    return firstSpec.initPt;
-  }
 
-  const anchorMatch = firstDateAllMatches[anchorIdx]!;
-  if (anchorMatch.gradingScore !== firstDailyLevel.delta) {
-    return firstSpec.initPt;
-  }
-
-  const rangeStart = Math.min(firstIdx, anchorIdx);
-  const rangeEnd = Math.max(firstIdx, anchorIdx);
-  for (let j = rangeStart; j <= rangeEnd; j += 1) {
-    const lv = extractPlayerLevel(firstDateAllMatches[j]!.rawJson, playerId);
-    if (lv !== firstLevel) {
-      return firstSpec.initPt;
-    }
-  }
-
-  let pt = firstDailyLevel.score;
-  if (firstIdx <= anchorIdx) {
-    for (let j = firstIdx; j < anchorIdx; j += 1) {
-      pt -= firstDateAllMatches[j]!.gradingScore;
-    }
-  } else {
-    for (let j = anchorIdx; j < firstIdx; j += 1) {
-      pt += firstDateAllMatches[j]!.gradingScore;
-    }
-  }
-
-  return Math.max(0, Math.min(firstSpec.maxPt, pt));
+  return result;
 }
 
 function buildMatchSeries(
   ascMatches: readonly MatchRecord[],
   playerId: number,
-  dailyStats: readonly DailyStatsRecord[] = [],
-  firstDateAllMatches: readonly MatchRecord[] = ascMatches,
+  timelineMatches: readonly MatchRecord[] = ascMatches,
+  timelineDailyStats: readonly DailyStatsRecord[] = [],
 ): MatchSeriesPoint[] {
   const points: MatchSeriesPoint[] = [];
   let rankSum20 = 0;
   let rankSum50 = 0;
   let rankSum100 = 0;
   let cumulativeGradingScore = 0;
-
-  // 各対局の段位IDを事前抽出
-  const levels = ascMatches.map((m) => extractPlayerLevel(m.rawJson, playerId));
-
-  // (dateJst, modeId) ごとの日別スタッツ段位情報を構築（先頭日の初期pt算出に使用）
-  const dailyStatByKey = new Map<string, DailyStatsRecord>();
-  for (const d of dailyStats) {
-    dailyStatByKey.set(`${d.dateJst}#${d.modeId}`, d);
-  }
-
-  // 先頭対局の開始時点の段位内ptを日別スタッツと先頭日の全対局から算出（算出不可なら段位初期pt）
-  let inRankPt: number | null = null;
-  let prevLevel: number | null = null;
-
-  if (ascMatches.length > 0) {
-    const firstMatch = ascMatches[0]!;
-    const firstLevel = levels[0] ?? null;
-    const firstSpec = getLevelPtSpec(firstLevel);
-    if (firstLevel !== null && firstSpec) {
-      inRankPt = resolveInitialInRankPt({
-        firstMatch,
-        firstLevel,
-        firstSpec,
-        playerId,
-        dailyStatByKey,
-        firstDateAllMatches,
-      });
-    }
-  }
-
   let adjustedCumulative = 0;
+
+  const rankPtByUuid = resolveRankPtTimeline(timelineMatches, playerId, timelineDailyStats);
 
   for (let i = 0; i < ascMatches.length; i += 1) {
     const m = ascMatches[i]!;
-    const level = levels[i] ?? null;
-    const spec = getLevelPtSpec(level);
+    const rankPt = rankPtByUuid.get(m.uuid);
+    const level = rankPt?.level ?? extractPlayerLevel(m.rawJson, playerId);
 
     rankSum20 += m.rank;
     rankSum50 += m.rank;
@@ -503,24 +605,12 @@ function buildMatchSeries(
     let levelMaxPt: number | null = null;
     let rankProgressPt: number | null = null;
 
-    if (level !== null && spec) {
-      const levelChanged = prevLevel !== null && level !== prevLevel;
-      if (inRankPt === null || levelChanged) {
-        // 昇降段時は新段位の初期ptへリセットするが、累積pt自体は連続性を維持する
-        // （他卓の対局を含んで昇降段した場合に不自然なジャンプが起きるのを防ぐため）
-        inRankPt = spec.initPt;
-      }
-
-      const nextInRankPt = inRankPt + m.gradingScore;
-      const clampedPt = Math.max(0, Math.min(spec.maxPt, nextInRankPt));
-      const effectiveDelta = clampedPt - inRankPt;
-
-      inRankPt = clampedPt;
+    if (rankPt) {
+      const effectiveDelta = rankPt.afterPt - rankPt.beforePt;
       adjustedCumulative += effectiveDelta;
-      levelPt = Math.round(clampedPt);
-      levelMaxPt = spec.maxPt;
-      rankProgressPt = spec.stackedBasePt + levelPt;
-      prevLevel = level;
+      levelPt = Math.round(rankPt.afterPt);
+      levelMaxPt = rankPt.maxPt;
+      rankProgressPt = rankPt.stackedBasePt + levelPt;
     } else {
       adjustedCumulative += m.gradingScore;
     }
@@ -1607,25 +1697,50 @@ export function createApp(deps: ServerDependencies): Hono {
     const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 500) : 50;
     const offset = Number.isInteger(rawOffset) && rawOffset >= 0 ? rawOffset : 0;
 
-    const { resolved, firstDateAllMatches } = dbManager.withPlayerRepo(pid.value, (repo) => {
-      const resolvedData = resolvePeriodData(repo, {
-        gameType: gt.value,
-        from: from.value,
-        to: to.value,
-        recent: recent.value,
-        skip: skip.value,
-        modeIds: modes.value,
-        includeRawJson: true,
-      });
-      const firstMatch = resolvedData.ascMatches[0];
-      const firstDayMatches = firstMatch
-        ? repo.queryMatches(
-            { gameType: gt.value, from: firstMatch.dateJst, to: firstMatch.dateJst },
-            { order: 'asc', includeRawJson: true },
-          )
-        : [];
-      return { resolved: resolvedData, firstDateAllMatches: firstDayMatches };
-    });
+    const { resolved, timelineMatches, timelineDailyStats } = dbManager.withPlayerRepo(
+      pid.value,
+      (repo) => {
+        const resolvedData = resolvePeriodData(repo, {
+          gameType: gt.value,
+          from: from.value,
+          to: to.value,
+          recent: recent.value,
+          skip: skip.value,
+          modeIds: modes.value,
+          includeRawJson: true,
+        });
+        const lastMatch = resolvedData.ascMatches[resolvedData.ascMatches.length - 1];
+        if (!lastMatch) {
+          return { resolved: resolvedData, timelineMatches: [], timelineDailyStats: [] };
+        }
+        const isAllModes = modes.value.length === MODE_IDS_BY_GAME_TYPE[gt.value].length;
+        const isTimelineAlreadyFull =
+          isAllModes &&
+          from.value === undefined &&
+          recent.value === undefined &&
+          skip.value === undefined;
+        if (isTimelineAlreadyFull) {
+          return {
+            resolved: resolvedData,
+            timelineMatches: resolvedData.ascMatches,
+            timelineDailyStats: resolvedData.dailyStats,
+          };
+        }
+        const allMatches = repo.queryMatches(
+          { gameType: gt.value, to: lastMatch.dateJst },
+          { order: 'asc', includeRawJson: true },
+        );
+        const allDailyStats = repo.queryDailyStats({
+          gameType: gt.value,
+          to: lastMatch.dateJst,
+        });
+        return {
+          resolved: resolvedData,
+          timelineMatches: allMatches,
+          timelineDailyStats: allDailyStats,
+        };
+      },
+    );
 
     const total = resolved.ascMatches.length;
     const pagedDesc = [...resolved.ascMatches].reverse().slice(offset, offset + limit);
@@ -1653,8 +1768,8 @@ export function createApp(deps: ServerDependencies): Hono {
       series: buildMatchSeries(
         resolved.ascMatches,
         pid.value,
-        resolved.dailyStats,
-        firstDateAllMatches,
+        timelineMatches,
+        timelineDailyStats,
       ),
     };
     return c.json(response);
