@@ -126,14 +126,14 @@ function syncFormValues(sourceRoot: HTMLElement, cloneRoot: HTMLElement): void {
 function createMetaChip(label: string, value: string): HTMLDivElement {
   const chip = document.createElement('div');
   chip.className =
-    'inline-flex items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-xs';
+    'inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-800 bg-slate-900/80 px-2.5 py-1 text-xs';
 
   const labelSpan = document.createElement('span');
-  labelSpan.className = 'text-slate-400';
+  labelSpan.className = 'shrink-0 whitespace-nowrap text-slate-400';
   labelSpan.textContent = label;
 
   const valueSpan = document.createElement('span');
-  valueSpan.className = 'font-medium text-slate-100 tabular-nums';
+  valueSpan.className = 'whitespace-nowrap font-medium text-slate-100 tabular-nums';
   valueSpan.textContent = value;
 
   chip.append(labelSpan, valueSpan);
@@ -161,19 +161,19 @@ export function buildExportMetaHeader(
     'h-7 w-7 shrink-0 rounded-lg object-cover shadow-sm ring-1 ring-white/15';
 
   const brand = document.createElement('span');
-  brand.className = 'text-sm font-bold tracking-tight text-slate-100';
+  brand.className = 'shrink-0 whitespace-nowrap text-sm font-bold tracking-tight text-slate-100';
   brand.textContent = 'majsoul-tracker';
 
   const gameBadge = document.createElement('span');
   gameBadge.className =
     metadata.gameType === 'pl3'
-      ? 'rounded-md bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-500/40'
-      : 'rounded-md bg-sky-500/20 px-2 py-0.5 text-xs font-semibold text-sky-300 ring-1 ring-sky-500/40';
+      ? 'shrink-0 whitespace-nowrap rounded-md bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-500/40'
+      : 'shrink-0 whitespace-nowrap rounded-md bg-sky-500/20 px-2 py-0.5 text-xs font-semibold text-sky-300 ring-1 ring-sky-500/40';
   gameBadge.textContent = GAME_TYPE_META[metadata.gameType].label;
 
   const tabBadge = document.createElement('span');
   tabBadge.className =
-    'rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-200';
+    'shrink-0 whitespace-nowrap rounded-md bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-200';
   tabBadge.textContent = EXPORT_TAB_LABELS[metadata.tab];
 
   titleGroup.append(logo, brand, gameBadge, tabBadge);
@@ -181,13 +181,13 @@ export function buildExportMetaHeader(
   if (options.anonymous) {
     const anonBadge = document.createElement('span');
     anonBadge.className =
-      'rounded-md bg-violet-500/20 px-2 py-0.5 text-[11px] font-medium text-violet-200 ring-1 ring-violet-500/40';
+      'shrink-0 whitespace-nowrap rounded-md bg-violet-500/20 px-2 py-0.5 text-[11px] font-medium text-violet-200 ring-1 ring-violet-500/40';
     anonBadge.textContent = '匿名モード';
     titleGroup.append(anonBadge);
   }
 
   const timestamp = document.createElement('div');
-  timestamp.className = 'text-[11px] text-slate-400 tabular-nums';
+  timestamp.className = 'shrink-0 whitespace-nowrap text-[11px] text-slate-400 tabular-nums';
   timestamp.textContent = `出力日時: ${formatExportTimestampJst(metadata.exportedAt)}`;
 
   topRow.append(titleGroup, timestamp);

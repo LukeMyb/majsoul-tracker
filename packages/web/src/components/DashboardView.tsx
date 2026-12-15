@@ -1497,7 +1497,7 @@ export function DashboardView({
                       {curTopPctLabel && (
                         <span
                           title={curTopPctTooltip}
-                          className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 tabular-nums"
+                          className="whitespace-nowrap rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 tabular-nums"
                         >
                           {curTopPctLabel}
                         </span>
@@ -1580,7 +1580,7 @@ export function DashboardView({
                       {stableTopPctLabel && (
                         <span
                           title={stableTopPctTooltip}
-                          className="w-fit rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 tabular-nums"
+                          className="w-fit whitespace-nowrap rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80 tabular-nums"
                         >
                           {stableTopPctLabel}
                         </span>
@@ -2323,7 +2323,7 @@ export function DashboardView({
                               </span>
                             )}
                           {detailStableTopLabel && (
-                            <span className="ml-1.5 rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80">
+                            <span className="ml-1.5 whitespace-nowrap rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] font-medium text-slate-300 ring-1 ring-slate-700/80">
                               {detailStableTopLabel}
                             </span>
                           )}
