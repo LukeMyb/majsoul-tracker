@@ -83,10 +83,10 @@ interface DashboardViewProps {
 }
 
 type MaWindow = 'ma20' | 'ma50' | 'ma100';
-type ChartMode = 'rank' | 'pt' | 'rankProgress';
+type ChartMode = 'rank' | 'rankProgress';
 
 const parseMaWindow = createEnumParser(['ma20', 'ma50', 'ma100'] as const);
-const parseChartMode = createEnumParser(['rank', 'pt', 'rankProgress'] as const);
+const parseChartMode = createEnumParser(['rank', 'rankProgress'] as const);
 
 interface DateGapMilestoneEvent {
   readonly idx: number;
@@ -668,8 +668,7 @@ export function DashboardView({
       return extra;
     };
 
-    if (chartMode === 'pt' || chartMode === 'rankProgress') {
-      const isRankProgress = chartMode === 'rankProgress';
+    if (chartMode === 'rankProgress') {
       const rankEventsByIdx = new Map<number, RankMilestoneEvent[]>();
       for (const ev of rankMilestones) {
         const list = rankEventsByIdx.get(ev.idx);
@@ -727,7 +726,7 @@ export function DashboardView({
       if (showRankMilestones) {
         for (const [idx, evs] of rankEventsByIdx.entries()) {
           const anchorEv = evs[0]!;
-          const yVal = isRankProgress ? anchorEv.rankProgressPt : anchorEv.cumulativeGradingScore;
+          const yVal = anchorEv.rankProgressPt;
           if (yVal === null) continue;
           const summary = summarizeRankMilestoneGroup(evs);
           if (summary.hasDemotion && summary.hasPromotion) {
@@ -778,15 +777,7 @@ export function DashboardView({
       }
 
       // 段位推移モード用: 各段位の境界線とY軸レンジを構築
-      const {
-        lines: rankBoundaryLines,
-        rankYMin,
-        rankYMax,
-      } = isRankProgress
-        ? buildRankBoundaryLines(series)
-        : { lines: [], rankYMin: undefined, rankYMax: undefined };
-
-      const ptSeriesName = isRankProgress ? '段位推移' : '累積段位pt';
+      const { lines: rankBoundaryLines, rankYMin, rankYMax } = buildRankBoundaryLines(series);
 
       return {
         ...brushOption,
@@ -814,7 +805,7 @@ export function DashboardView({
               `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
             ];
 
-            if (isRankProgress && levelLabel) {
+            if (levelLabel) {
               const inRankStr =
                 point.levelPt !== null && point.levelMaxPt !== null
                   ? ` <strong>${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt</strong>`
@@ -830,17 +821,8 @@ export function DashboardView({
               }
             } else {
               lines.push(
-                `<div>累積段位pt: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
+                `<div>期間累積pt: <strong style="color:${levelColor};">${cumStr} pt</strong> <span style="color:#94a3b8;">(今回 ${deltaStr} pt)</span></div>`,
               );
-              if (levelLabel) {
-                const inRankStr =
-                  point.levelPt !== null && point.levelMaxPt !== null
-                    ? ` <span style="color:#94a3b8;">(${point.levelPt.toLocaleString('ja-JP')} / ${point.levelMaxPt.toLocaleString('ja-JP')} pt)</span>`
-                    : '';
-                lines.push(
-                  `<div>段位: ${formatLevelTooltipHtml(point.level, levelLabel)}${inRankStr}</div>`,
-                );
-              }
             }
 
             if (rankEventsAtIdx && rankEventsAtIdx.length === 1) {
@@ -895,27 +877,21 @@ export function DashboardView({
             return lines.join('');
           },
         },
-        grid: { left: isRankProgress ? 88 : 52, right: 20, top: 36, bottom: 32 },
+        grid: { left: 88, right: 20, top: 36, bottom: 32 },
         xAxis: {
           type: 'category',
           data: xLabels,
           axisLine: { lineStyle: { color: '#334155' } },
           axisLabel: { color: '#94a3b8', fontSize: 11 },
         },
-        yAxis: isRankProgress
-          ? {
-              type: 'value',
-              min: rankYMin,
-              max: rankYMax,
-              axisLabel: { show: false },
-              axisTick: { show: false },
-              splitLine: { lineStyle: { color: '#1e293b' } },
-            }
-          : {
-              type: 'value',
-              axisLabel: { color: '#94a3b8', fontSize: 11 },
-              splitLine: { lineStyle: { color: '#1e293b' } },
-            },
+        yAxis: {
+          type: 'value',
+          min: rankYMin,
+          max: rankYMax,
+          axisLabel: { show: false },
+          axisTick: { show: false },
+          splitLine: { lineStyle: { color: '#1e293b' } },
+        },
         ...(rankColorPieces.length > 0
           ? {
               visualMap: {
@@ -930,11 +906,9 @@ export function DashboardView({
           : {}),
         series: [
           {
-            name: ptSeriesName,
+            name: '段位推移',
             type: 'line',
-            data: series.map((p) =>
-              isRankProgress ? p.rankProgressPt : p.cumulativeGradingScore,
-            ),
+            data: series.map((p) => p.rankProgressPt),
             smooth: false,
             showSymbol: series.length <= 60,
             lineStyle:
@@ -952,15 +926,7 @@ export function DashboardView({
             markLine: {
               symbol: ['none', 'none'],
               data: [
-                ...(isRankProgress
-                  ? rankBoundaryLines
-                  : [
-                      {
-                        yAxis: 0,
-                        lineStyle: { color: '#475569', type: 'dashed' },
-                        label: { show: false },
-                      },
-                    ]),
+                ...rankBoundaryLines,
                 ...rankMilestoneLines,
                 ...dateGapLines,
                 ...styleShiftLines,
@@ -1773,11 +1739,7 @@ export function DashboardView({
         <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-start">
             <h2 className="whitespace-nowrap text-sm font-semibold text-slate-200">
-              {chartMode === 'rank'
-                ? '順位推移・移動平均'
-                : chartMode === 'pt'
-                  ? '累積段位pt推移'
-                  : '段位推移'}
+              {chartMode === 'rank' ? '順位推移・移動平均' : '段位推移'}
             </h2>
             <div className="inline-flex shrink-0 rounded-md bg-slate-900 p-0.5 ring-1 ring-slate-800">
               <button
@@ -1788,15 +1750,6 @@ export function DashboardView({
                 }`}
               >
                 順位
-              </button>
-              <button
-                type="button"
-                onClick={() => setChartMode('pt')}
-                className={`whitespace-nowrap rounded px-2 py-0.5 text-[11px] font-medium ${
-                  chartMode === 'pt' ? 'bg-slate-700 text-slate-100' : 'text-slate-400'
-                }`}
-              >
-                累積pt
               </button>
               <button
                 type="button"
@@ -1941,7 +1894,7 @@ export function DashboardView({
           )}
         </div>
 
-        {(chartMode === 'pt' || chartMode === 'rankProgress') &&
+        {chartMode === 'rankProgress' &&
           isModeFiltered &&
           (matches?.series.length ?? 0) > 0 && (
             <p className="mb-2 text-[11px] text-slate-400">
