@@ -6,6 +6,7 @@ import {
   GitCompareArrows,
   RefreshCw,
   Scale,
+  Settings,
   User,
   Users,
 } from 'lucide-react';
@@ -40,6 +41,7 @@ interface HeaderProps {
   readonly milestoneCount: number;
   readonly onOpenMilestones: () => void;
   readonly onOpenExport: () => void;
+  readonly onOpenSettings: () => void;
   readonly syncStatus: SyncStatusResponse | null;
   readonly isSyncing: boolean;
   readonly onTriggerSync: () => void;
@@ -67,6 +69,7 @@ export function Header({
   milestoneCount,
   onOpenMilestones,
   onOpenExport,
+  onOpenSettings,
   syncStatus,
   isSyncing,
   onTriggerSync,
@@ -285,8 +288,8 @@ export function Header({
           </button>
         </nav>
 
-        {/* 右側: マイルストーン + エクスポート + 同期ステータス */}
-        <div className="order-2 flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-4">
+        {/* 右側: マイルストーン + エクスポート + 同期ステータス + 設定 */}
+        <div className="order-2 ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2 lg:order-4">
           <button
             type="button"
             onClick={onOpenMilestones}
@@ -333,6 +336,16 @@ export function Header({
             <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
             <span className="sm:hidden">{isSyncing ? '同期中' : '同期'}</span>
             <span className="hidden sm:inline">{isSyncing ? '同期中...' : '今すぐ同期'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="設定"
+            aria-label="設定"
+            className="inline-flex items-center justify-center rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 transition hover:border-slate-500 hover:text-slate-100"
+          >
+            <Settings className="h-4 w-4 shrink-0" />
           </button>
         </div>
       </div>

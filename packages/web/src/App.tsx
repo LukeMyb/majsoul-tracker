@@ -47,6 +47,7 @@ import type { ActiveTab } from './components/Header.js';
 import { LuckSkillView } from './components/LuckSkillView.js';
 import { MilestoneDrawer } from './components/MilestoneDrawer.js';
 import { PlayerManagerModal } from './components/PlayerManagerModal.js';
+import { SettingsDrawer } from './components/SettingsDrawer.js';
 import { TrendsView } from './components/TrendsView.js';
 
 const PAGE_LIMIT = 50;
@@ -260,6 +261,7 @@ export default function App() {
   const [milestoneDrawerOpen, setMilestoneDrawerOpen] = useState(false);
   const [playerManagerOpen, setPlayerManagerOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeJob, setActiveJob] = useState<CollectorJobSnapshot | null>(null);
   const lastHandledJobIdRef = useRef<string | null>(null);
   const exportContainerRef = useRef<HTMLDivElement | null>(null);
@@ -820,6 +822,7 @@ export default function App() {
         milestoneCount={allMilestones.length}
         onOpenMilestones={() => setMilestoneDrawerOpen(true)}
         onOpenExport={() => setExportModalOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
         syncStatus={syncStatus}
         isSyncing={isSyncing || activeJob !== null}
         onTriggerSync={handleTriggerSync}
@@ -1011,6 +1014,11 @@ export default function App() {
         onClose={() => setExportModalOpen(false)}
         getExportTarget={() => exportContainerRef.current}
         metadataBase={exportMetadataBase}
+      />
+
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
       />
 
       <MilestoneDrawer
