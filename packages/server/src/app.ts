@@ -63,6 +63,13 @@ import type {
   TrackerRepository,
 } from '@majsoul-tracker/collector';
 import { copyPngToSystemClipboard, isPngBuffer } from './clipboard.js';
+import {
+  isValidDateDir,
+  resolveDownloadsDir,
+  saveExportFile,
+  validateExportFilename,
+} from './exportStorage.js';
+import type { ExportFormat } from './exportStorage.js';
 import { JobManager } from './jobManager.js';
 
 export interface ServerDependencies {
@@ -70,6 +77,7 @@ export interface ServerDependencies {
   readonly dbManager: PlayerDbManager;
   readonly client: AmaeApiClient;
   readonly copyImageToClipboard?: (png: Buffer) => Promise<void>;
+  readonly downloadsDir?: string;
 }
 
 const DATE_JST_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -741,7 +749,9 @@ export function createApp(deps: ServerDependencies): Hono {
     dbManager,
     client,
     copyImageToClipboard = copyPngToSystemClipboard,
+    downloadsDir: overrideDownloadsDir,
   } = deps;
+  const downloadsDir = resolveDownloadsDir(config, overrideDownloadsDir);
   const app = new Hono();
   const jobManager = new JobManager(dbManager, client);
 
@@ -1818,6 +1828,71 @@ export function createApp(deps: ServerDependencies): Hono {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: `クリップボードへのコピーに失敗しました: ${message}` }, 500);
+    }
+  });
+
+  // --- export file save (auto-organized under data/downloads/YYYY-MM-DD/) ---
+
+  const MAX_EXPORT_FILE_BYTES = 25 * 1024 * 1024;
+
+  app.post('/api/exports', async (c) => {
+    const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+    let format: ExportFormat;
+    if (contentType.includes('image/png')) {
+      format = 'png';
+    } else if (contentType.includes('text/html')) {
+      format = 'html';
+    } else {
+      return c.json(
+        { error: 'Content-Type は image/png または text/html を指定してください' },
+        415,
+      );
+    }
+
+    const rawFilename = c.req.query('filename') ?? '';
+    const safeFilename = validateExportFilename(rawFilename, format);
+    if (!safeFilename) {
+      return c.json(
+        { error: `不正なファイル名です: "${rawFilename}" (.${format} 形式で指定してください)` },
+        400,
+      );
+    }
+
+    const rawDate = c.req.query('date');
+    const dateDir = rawDate && rawDate.trim() !== '' ? rawDate.trim() : undefined;
+    if (dateDir !== undefined && !isValidDateDir(dateDir)) {
+      return c.json(
+        { error: `不正な date です: "${dateDir}" (YYYY-MM-DD 形式で指定してください)` },
+        400,
+      );
+    }
+
+    const arrayBuffer = await c.req.arrayBuffer();
+    if (arrayBuffer.byteLength === 0) {
+      return c.json({ error: 'ファイルデータが空です' }, 400);
+    }
+    if (arrayBuffer.byteLength > MAX_EXPORT_FILE_BYTES) {
+      return c.json({ error: 'ファイルサイズが大きすぎます（上限 25MB）' }, 413);
+    }
+
+    const buffer = Buffer.from(arrayBuffer);
+    if (format === 'png' && !isPngBuffer(buffer)) {
+      return c.json({ error: '有効な PNG 画像データではありません' }, 400);
+    }
+
+    try {
+      const result = await saveExportFile({
+        downloadsDir,
+        workspaceRoot: config.workspaceRoot,
+        filename: safeFilename,
+        format,
+        data: buffer,
+        dateDir,
+      });
+      return c.json(result, 201);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: `エクスポートファイルの保存に失敗しました: ${message}` }, 500);
     }
   });
 

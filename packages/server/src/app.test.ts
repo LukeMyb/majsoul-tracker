@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -14,6 +14,7 @@ import type {
   CompareResponse,
   ConfigResponse,
   CurrentJobResponse,
+  ExportSaveResponse,
   LevelStatisticsResponse,
   LuckSkillResponse,
   MatchesResponse,
@@ -1130,5 +1131,127 @@ describe('server REST API', () => {
     const res2 = await app.request('/api/level-statistics?gameType=pl3');
     expect(res2.status).toBe(200);
     expect(calls).toBe(1);
+  });
+
+  it('POST /api/exports saves PNG and HTML under downloads/YYYY-MM-DD/ and deduplicates collisions', async () => {
+    const tempWorkspace = mkdtempSync(path.join(tmpdir(), 'majsoul-export-test-'));
+    try {
+      const downloadsDir = path.join(tempWorkspace, 'data', 'downloads');
+      const client = new AmaeApiClient({
+        baseUrl: mockConfig.amaeApiBaseUrl,
+        playerId: mockConfig.playerId,
+        requestIntervalMs: 1500,
+      });
+      const app = createApp({
+        config: { ...mockConfig, workspaceRoot: tempWorkspace },
+        dbManager,
+        client,
+        downloadsDir,
+      });
+
+      const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+      const pngRes = await app.request(
+        '/api/exports?filename=majsoul_pl3_dashboard_20261216_0158.png&date=2026-12-16',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'image/png' },
+          body: pngBytes,
+        },
+      );
+      expect(pngRes.status).toBe(201);
+      const pngBody = (await pngRes.json()) as ExportSaveResponse;
+      expect(pngBody.dateDir).toBe('2026-12-16');
+      expect(pngBody.filename).toBe('majsoul_pl3_dashboard_20261216_0158.png');
+      expect(pngBody.relativePath).toBe(
+        'data/downloads/2026-12-16/majsoul_pl3_dashboard_20261216_0158.png',
+      );
+      expect(pngBody.sizeBytes).toBe(pngBytes.byteLength);
+      expect(existsSync(pngBody.savedPath)).toBe(true);
+      expect(readFileSync(pngBody.savedPath).equals(pngBytes)).toBe(true);
+
+      // 同じファイル名で再保存すると上書きせず _2 サフィックスになること
+      const dupRes = await app.request(
+        '/api/exports?filename=majsoul_pl3_dashboard_20261216_0158.png&date=2026-12-16',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'image/png' },
+          body: pngBytes,
+        },
+      );
+      expect(dupRes.status).toBe(201);
+      const dupBody = (await dupRes.json()) as ExportSaveResponse;
+      expect(dupBody.filename).toBe('majsoul_pl3_dashboard_20261216_0158_2.png');
+      expect(dupBody.relativePath).toBe(
+        'data/downloads/2026-12-16/majsoul_pl3_dashboard_20261216_0158_2.png',
+      );
+      expect(existsSync(dupBody.savedPath)).toBe(true);
+
+      // HTML の保存
+      const htmlContent = '<!DOCTYPE html><html><body>テスト戦績</body></html>';
+      const htmlRes = await app.request(
+        `/api/exports?filename=${encodeURIComponent('majsoul_pl3_テスト_20261216_0158.html')}&date=2026-12-16`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          body: htmlContent,
+        },
+      );
+      expect(htmlRes.status).toBe(201);
+      const htmlBody = (await htmlRes.json()) as ExportSaveResponse;
+      expect(htmlBody.dateDir).toBe('2026-12-16');
+      expect(htmlBody.filename).toBe('majsoul_pl3_テスト_20261216_0158.html');
+      expect(htmlBody.relativePath).toBe(
+        'data/downloads/2026-12-16/majsoul_pl3_テスト_20261216_0158.html',
+      );
+      expect(readFileSync(htmlBody.savedPath, 'utf8')).toBe(htmlContent);
+
+      // バリデーションエラー系
+      const badContentType = await app.request('/api/exports?filename=a.txt', {
+        method: 'POST',
+        headers: { 'content-type': 'text/plain' },
+        body: 'hello',
+      });
+      expect(badContentType.status).toBe(415);
+
+      const traversalFilename = await app.request('/api/exports?filename=../evil.png', {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: pngBytes,
+      });
+      expect(traversalFilename.status).toBe(400);
+
+      const wrongExt = await app.request('/api/exports?filename=report.html', {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: pngBytes,
+      });
+      expect(wrongExt.status).toBe(400);
+
+      const invalidDate = await app.request(
+        '/api/exports?filename=report.html&date=2026-02-30',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'text/html' },
+          body: htmlContent,
+        },
+      );
+      expect(invalidDate.status).toBe(400);
+
+      const invalidPng = await app.request('/api/exports?filename=fake.png', {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: Buffer.from('not-a-png'),
+      });
+      expect(invalidPng.status).toBe(400);
+
+      const emptyBody = await app.request('/api/exports?filename=empty.html', {
+        method: 'POST',
+        headers: { 'content-type': 'text/html' },
+        body: '',
+      });
+      expect(emptyBody.status).toBe(400);
+    } finally {
+      rmSync(tempWorkspace, { recursive: true, force: true });
+    }
   });
 });

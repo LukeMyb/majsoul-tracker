@@ -1,7 +1,9 @@
 import appIconUrl from '../../assets/app-icon-64.png?inline';
 import { GAME_TYPE_META } from '@majsoul-tracker/shared';
+import type { ExportSaveResponse } from '@majsoul-tracker/shared';
 import { prepareExportSnapshot } from './domSnapshot.js';
 import { buildExportFilename } from './filename.js';
+import { saveExportToServer } from './saveExport.js';
 import { EXPORT_TAB_LABELS } from './types.js';
 import type { ExportMetadata, ExportOptions } from './types.js';
 
@@ -28,20 +30,6 @@ export function collectDocumentCss(): string {
     }
   }
   return chunks.join('\n').replace(/<\/style/gi, '<\\/style');
-}
-
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.style.display = 'none';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
 }
 
 export function buildStandaloneHtmlDocument(
@@ -96,15 +84,14 @@ ${css}
 `;
 }
 
-export function exportViewAsHtml(
+export async function exportViewAsHtml(
   sourceEl: HTMLElement,
   metadata: ExportMetadata,
   options: ExportOptions,
-): string {
+): Promise<ExportSaveResponse> {
   const snapshotRoot = prepareExportSnapshot(sourceEl, metadata, options);
   const html = buildStandaloneHtmlDocument(snapshotRoot, metadata, options);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const filename = buildExportFilename(metadata, options, 'html');
-  triggerBlobDownload(blob, filename);
-  return filename;
+  return saveExportToServer(blob, filename, metadata.exportedAt, 'text/html; charset=utf-8');
 }

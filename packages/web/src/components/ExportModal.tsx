@@ -10,7 +10,7 @@ import {
   TableProperties,
   X,
 } from 'lucide-react';
-import { GAME_TYPE_META } from '@majsoul-tracker/shared';
+import { GAME_TYPE_META, todayJst } from '@majsoul-tracker/shared';
 import {
   copyViewAsPngToClipboard,
   EXPORT_TAB_LABELS,
@@ -104,8 +104,8 @@ export function ExportModal({
 
     try {
       if (action === 'png') {
-        const filename = await exportViewAsPng(target, metadata, options);
-        setFeedback({ kind: 'success', message: `PNG 画像を保存しました: ${filename}` });
+        const saved = await exportViewAsPng(target, metadata, options);
+        setFeedback({ kind: 'success', message: `PNG 画像を保存しました: ${saved.relativePath}` });
       } else if (action === 'clipboard') {
         await copyViewAsPngToClipboard(target, metadata, options);
         setFeedback({
@@ -113,10 +113,10 @@ export function ExportModal({
           message: 'PNG 画像をクリップボードにコピーしました。',
         });
       } else {
-        const filename = exportViewAsHtml(target, metadata, options);
+        const saved = await exportViewAsHtml(target, metadata, options);
         setFeedback({
           kind: 'success',
-          message: `単一 HTML ファイルを保存しました: ${filename}`,
+          message: `単一 HTML ファイルを保存しました: ${saved.relativePath}`,
         });
       }
     } catch (err: unknown) {
@@ -208,6 +208,12 @@ export function ExportModal({
               <div className="flex justify-between gap-2">
                 <dt className="text-slate-400">対象卓</dt>
                 <dd className="truncate font-medium text-slate-200">{metadataBase.modesLabel}</dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-400">保存先</dt>
+                <dd className="truncate font-mono text-[10px] text-slate-300">
+                  {`data/downloads/${todayJst()}/`}
+                </dd>
               </div>
             </dl>
           </div>

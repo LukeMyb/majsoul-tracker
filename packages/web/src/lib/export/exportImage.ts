@@ -1,7 +1,8 @@
 import { domToBlob } from 'modern-screenshot';
+import type { ExportSaveResponse } from '@majsoul-tracker/shared';
 import { prepareExportSnapshot } from './domSnapshot.js';
-import { triggerBlobDownload } from './exportHtml.js';
 import { buildExportFilename } from './filename.js';
+import { saveExportToServer } from './saveExport.js';
 import type { ExportMetadata, ExportOptions } from './types.js';
 
 async function waitForImages(root: HTMLElement): Promise<void> {
@@ -66,11 +67,10 @@ export async function exportViewAsPng(
   sourceEl: HTMLElement,
   metadata: ExportMetadata,
   options: ExportOptions,
-): Promise<string> {
+): Promise<ExportSaveResponse> {
   const blob = await renderViewToPngBlob(sourceEl, metadata, options);
   const filename = buildExportFilename(metadata, options, 'png');
-  triggerBlobDownload(blob, filename);
-  return filename;
+  return saveExportToServer(blob, filename, metadata.exportedAt, 'image/png');
 }
 
 async function copyPngViaServerFallback(blob: Blob): Promise<void> {

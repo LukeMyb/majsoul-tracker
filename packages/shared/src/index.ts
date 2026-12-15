@@ -109,6 +109,7 @@ export type {
   ConfigResponse,
   CurrentJobResponse,
   CurrentRankStatus,
+  ExportSaveResponse,
   ExtendedStatsDiff,
   GameTypeDateRange,
   LevelStatisticsResponse,

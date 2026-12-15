@@ -244,6 +244,14 @@ export interface StyleShiftsResponse {
   readonly suggestions: readonly StyleShiftSuggestion[];
 }
 
+export interface ExportSaveResponse {
+  readonly filename: string;
+  readonly dateDir: string;
+  readonly relativePath: string;
+  readonly savedPath: string;
+  readonly sizeBytes: number;
+}
+
 export function buildPaifuUrl(uuid: string): string {
   return `https://game.mahjongsoul.com/?paifu=${encodeURIComponent(uuid)}`;
 }
