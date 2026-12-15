@@ -46,7 +46,10 @@ import {
   formatLevelTooltipHtml,
   getLevelBarStyle,
   getLevelColor,
+  resolveRankMilestoneEvents,
+  summarizeRankMilestoneGroup,
 } from '../lib/rankChart.js';
+import type { RankMilestoneEvent } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
 import { scopedStorageKey } from '../lib/filterScope.js';
@@ -84,19 +87,6 @@ type ChartMode = 'rank' | 'pt' | 'rankProgress';
 
 const parseMaWindow = createEnumParser(['ma20', 'ma50', 'ma100'] as const);
 const parseChartMode = createEnumParser(['rank', 'pt', 'rankProgress'] as const);
-
-interface RankMilestoneEvent {
-  readonly idx: number;
-  readonly matchIndex: number;
-  readonly dateJst: string;
-  readonly fromLevel: number;
-  readonly toLevel: number;
-  readonly fromLabel: string;
-  readonly toLabel: string;
-  readonly isPromotion: boolean;
-  readonly cumulativeGradingScore: number;
-  readonly rankProgressPt: number | null;
-}
 
 interface DateGapMilestoneEvent {
   readonly idx: number;
@@ -409,33 +399,10 @@ export function DashboardView({
   const meta = GAME_TYPE_META[gameType];
   const rankColors = getRankColors(meta.playerCount);
 
-  const rankMilestones = useMemo<readonly RankMilestoneEvent[]>(() => {
-    const series = matches?.series ?? [];
-    const events: RankMilestoneEvent[] = [];
-    let prevLevel: number | null = null;
-    for (let i = 0; i < series.length; i += 1) {
-      const p = series[i]!;
-      if (p.level === null) continue;
-      if (prevLevel !== null && p.level !== prevLevel) {
-        const fromLabel = formatLevelLabel(prevLevel) ?? String(prevLevel);
-        const toLabel = formatLevelLabel(p.level) ?? String(p.level);
-        events.push({
-          idx: i,
-          matchIndex: p.index,
-          dateJst: p.dateJst,
-          fromLevel: prevLevel,
-          toLevel: p.level,
-          fromLabel,
-          toLabel,
-          isPromotion: p.level > prevLevel,
-          cumulativeGradingScore: p.cumulativeGradingScore,
-          rankProgressPt: p.rankProgressPt,
-        });
-      }
-      prevLevel = p.level;
-    }
-    return events;
-  }, [matches]);
+  const rankMilestones = useMemo<readonly RankMilestoneEvent[]>(
+    () => resolveRankMilestoneEvents(matches?.series ?? [], matches?.rankEvents),
+    [matches],
+  );
 
   const dateGapMilestones = useMemo<readonly DateGapMilestoneEvent[]>(() => {
     const series = matches?.series ?? [];
@@ -703,28 +670,34 @@ export function DashboardView({
 
     if (chartMode === 'pt' || chartMode === 'rankProgress') {
       const isRankProgress = chartMode === 'rankProgress';
-      const rankEventByIdx = new Map<number, RankMilestoneEvent>();
+      const rankEventsByIdx = new Map<number, RankMilestoneEvent[]>();
       for (const ev of rankMilestones) {
-        rankEventByIdx.set(ev.idx, ev);
+        const list = rankEventsByIdx.get(ev.idx);
+        if (list) {
+          list.push(ev);
+        } else {
+          rankEventsByIdx.set(ev.idx, [ev]);
+        }
       }
 
       const rankMilestoneLines = showRankMilestones
-        ? rankMilestones.map((ev) => {
-            const arrow = ev.isPromotion ? '↑' : '↓';
+        ? [...rankEventsByIdx.entries()].map(([idx, evs]) => {
+            const summary = summarizeRankMilestoneGroup(evs);
+            const isPromoOnly = summary.tone === 'promotion';
             return {
-              xAxis: ev.idx,
-              name: `${ev.dateJst} ${ev.fromLabel} → ${ev.toLabel}`,
+              xAxis: idx,
+              name: summary.name,
               label: {
                 show: false,
                 position: 'end' as const,
                 rotate: 0,
                 offset: [0, 22],
-                formatter: `${arrow}${ev.toLabel}`,
-                color: ev.isPromotion ? '#6ee7b7' : '#fda4af',
-                backgroundColor: ev.isPromotion
+                formatter: summary.label,
+                color: isPromoOnly ? '#6ee7b7' : '#fda4af',
+                backgroundColor: isPromoOnly
                   ? 'rgba(6, 78, 59, 0.92)'
                   : 'rgba(136, 19, 55, 0.92)',
-                borderColor: ev.isPromotion
+                borderColor: isPromoOnly
                   ? 'rgba(16, 185, 129, 0.55)'
                   : 'rgba(244, 63, 94, 0.55)',
                 borderWidth: 1,
@@ -733,7 +706,7 @@ export function DashboardView({
                 fontSize: 10,
               },
               lineStyle: {
-                color: ev.isPromotion ? 'rgba(16, 185, 129, 0.55)' : 'rgba(244, 63, 94, 0.55)',
+                color: isPromoOnly ? 'rgba(16, 185, 129, 0.55)' : 'rgba(244, 63, 94, 0.55)',
                 type: 'dotted' as const,
                 width: 1.5,
               },
@@ -742,7 +715,7 @@ export function DashboardView({
                   show: true,
                 },
                 lineStyle: {
-                  color: ev.isPromotion ? '#10b981' : '#f43f5e',
+                  color: isPromoOnly ? '#10b981' : '#f43f5e',
                   width: 2.2,
                 },
               },
@@ -750,26 +723,59 @@ export function DashboardView({
           })
         : [];
 
-      const rankMilestonePoints = showRankMilestones
-        ? rankMilestones
-            .map((ev) => {
-              const yVal = isRankProgress ? ev.rankProgressPt : ev.cumulativeGradingScore;
-              if (yVal === null) return null;
-              return {
-                name: `${ev.isPromotion ? '昇段' : '降段'}: ${ev.fromLabel} → ${ev.toLabel}`,
-                coord: [ev.idx, yVal],
+      const rankMilestonePoints: Array<Record<string, unknown>> = [];
+      if (showRankMilestones) {
+        for (const [idx, evs] of rankEventsByIdx.entries()) {
+          const anchorEv = evs[0]!;
+          const yVal = isRankProgress ? anchorEv.rankProgressPt : anchorEv.cumulativeGradingScore;
+          if (yVal === null) continue;
+          const summary = summarizeRankMilestoneGroup(evs);
+          if (summary.hasDemotion && summary.hasPromotion) {
+            rankMilestonePoints.push(
+              {
+                name: `${summary.name} (降段あり)`,
+                coord: [idx, yVal],
                 symbol: 'circle',
                 symbolSize: 8,
+                symbolOffset: [-5, 0],
                 itemStyle: {
-                  color: ev.isPromotion ? '#10b981' : '#f43f5e',
+                  color: '#f43f5e',
                   borderColor: '#0d1117',
                   borderWidth: 1.5,
                 },
                 label: { show: false },
-              };
-            })
-            .filter((v): v is NonNullable<typeof v> => v !== null)
-        : [];
+              },
+              {
+                name: `${summary.name} (昇段あり)`,
+                coord: [idx, yVal],
+                symbol: 'circle',
+                symbolSize: 8,
+                symbolOffset: [5, 0],
+                itemStyle: {
+                  color: '#10b981',
+                  borderColor: '#0d1117',
+                  borderWidth: 1.5,
+                },
+                label: { show: false },
+              },
+            );
+          } else {
+            const isPromo = summary.tone === 'promotion';
+            rankMilestonePoints.push({
+              name: summary.name,
+              coord: [idx, yVal],
+              symbol: 'circle',
+              symbolSize: 8,
+              itemStyle: {
+                color: isPromo ? '#10b981' : '#f43f5e',
+                borderColor: '#0d1117',
+                borderWidth: 1.5,
+              },
+              label: { show: false },
+            });
+          }
+        }
+      }
 
       // 段位推移モード用: 各段位の境界線とY軸レンジを構築
       const {
@@ -802,7 +808,7 @@ export function DashboardView({
             const deltaStr = formatSignedInteger(point.gradingScore);
             const levelLabel = formatLevelLabel(point.level);
             const levelColor = getLevelColor(point.level);
-            const rankEvent = rankEventByIdx.get(idx);
+            const rankEventsAtIdx = rankEventsByIdx.get(idx);
 
             const lines = [
               `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
@@ -837,12 +843,47 @@ export function DashboardView({
               }
             }
 
-            if (rankEvent) {
-              const color = rankEvent.isPromotion ? '#6ee7b7' : '#fda4af';
-              const badge = rankEvent.isPromotion ? '↑ 昇段' : '↓ 降段';
+            if (rankEventsAtIdx && rankEventsAtIdx.length === 1) {
+              const ev = rankEventsAtIdx[0]!;
+              const color = ev.isPromotion ? '#6ee7b7' : '#fda4af';
+              const badge = ev.isPromotion ? '↑ 昇段' : '↓ 降段';
+              const extraMeta = !ev.inFilteredMatches
+                ? ` <span style="color:#94a3b8;font-weight:400;">(${ev.dateJst}${ev.modeShortLabel ? `・${ev.modeShortLabel}` : '・他卓'})</span>`
+                : '';
               lines.push(
-                `<div style="margin-top:4px;color:${color};font-weight:600;">${badge}: ${rankEvent.fromLabel} → ${rankEvent.toLabel}</div>`,
+                `<div style="margin-top:4px;color:${color};font-weight:600;">${badge}: ${ev.fromLabel} → ${ev.toLabel}${extraMeta}</div>`,
               );
+            } else if (rankEventsAtIdx && rankEventsAtIdx.length > 1) {
+              const hasExternal = rankEventsAtIdx.some((e) => !e.inFilteredMatches);
+              lines.push(
+                `<div style="margin-top:4px;color:#e2e8f0;font-weight:600;">昇降段履歴（${hasExternal ? '他卓含む ' : ''}${rankEventsAtIdx.length}件）:</div>`,
+              );
+              const MAX_VISIBLE = 16;
+              const itemsToRender =
+                rankEventsAtIdx.length <= MAX_VISIBLE
+                  ? rankEventsAtIdx
+                  : [
+                      ...rankEventsAtIdx.slice(0, 6),
+                      null,
+                      ...rankEventsAtIdx.slice(rankEventsAtIdx.length - 6),
+                    ];
+              for (const ev of itemsToRender) {
+                if (ev === null) {
+                  lines.push(
+                    `<div style="color:#64748b;font-size:11px;padding-left:6px;">… 他 ${rankEventsAtIdx.length - 12} 件 …</div>`,
+                  );
+                  continue;
+                }
+                const color = ev.isPromotion ? '#6ee7b7' : '#fda4af';
+                const arrow = ev.isPromotion ? '↑' : '↓';
+                const modeNote =
+                  !ev.inFilteredMatches && ev.modeShortLabel
+                    ? ` <span style="color:#64748b;">(${ev.modeShortLabel})</span>`
+                    : '';
+                lines.push(
+                  `<div style="font-size:11px;line-height:1.35;padding-left:6px;"><span style="color:#94a3b8;">${ev.dateJst}</span> <span style="color:${color};font-weight:600;">${arrow} ${ev.fromLabel} → ${ev.toLabel}</span>${modeNote}</div>`,
+                );
+              }
             }
             const dateGapEvent = dateGapEventByIdx.get(idx);
             if (dateGapEvent) {
@@ -1904,7 +1945,7 @@ export function DashboardView({
           isModeFiltered &&
           (matches?.series.length ?? 0) > 0 && (
             <p className="mb-2 text-[11px] text-slate-400">
-              ※ 選択中の卓のみ集計しています。除外した卓での対局を挟んで昇降段した場合、段位表示が飛び石になることがあります。
+              ※ 選択中の卓のみ表示しています。段位pt・昇降段マイルストーンは全卓の履歴に基づくため、除外卓の対局を挟むと段位ptが飛ぶことがあります。
             </p>
           )}
 

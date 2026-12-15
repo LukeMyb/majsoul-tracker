@@ -115,6 +115,7 @@ export type {
   LevelStatisticsResponse,
   MatchesResponse,
   MatchListItem,
+  MatchRankEvent,
   MatchSeriesPoint,
   MilestonesResponse,
   OverviewResponse,

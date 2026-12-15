@@ -159,6 +159,18 @@ export interface MatchSeriesPoint {
   readonly ma100: number | null;
 }
 
+export interface MatchRankEvent {
+  readonly dateJst: string;
+  readonly startTime: number;
+  readonly matchUuid: string;
+  readonly modeId: ModeId;
+  readonly fromLevel: number;
+  readonly toLevel: number;
+  readonly isPromotion: boolean;
+  /** 現在の卓フィルタにこの対局が含まれているか（false は除外卓で発生した昇降段） */
+  readonly inFilteredMatches: boolean;
+}
+
 export interface MatchesResponse {
   readonly gameType: GameType;
   readonly from: string | null;
@@ -169,6 +181,7 @@ export interface MatchesResponse {
   readonly offset: number;
   readonly items: readonly MatchListItem[];
   readonly series: readonly MatchSeriesPoint[];
+  readonly rankEvents?: readonly MatchRankEvent[];
 }
 
 export interface MilestonesResponse {

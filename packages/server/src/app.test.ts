@@ -906,6 +906,57 @@ describe('server REST API', () => {
     expect(body.series.map((p) => p.uuid)).toEqual(['mf-1', 'mf-2', 'mf-3', 'mf-4', 'mf-5', 'mf-6']);
     // mf-3 は 2800 張り付きにならず 2700、mf-4 の実際の昇段戦でのみ 2800 になり、mf-6 はアンカー補正で 1500
     expect(body.series.map((p) => p.levelPt)).toEqual([1500, 1500, 2700, 2800, 1800, 1500]);
+
+    // 除外された金東で起きた降段 (20401 -> 20303) と、玉東復帰時の再昇段 (20303 -> 20401)、
+    // および玉南での昇段 (20401 -> 20402) がすべて rankEvents に含まれること
+    expect(body.rankEvents).toEqual([
+      {
+        dateJst: '2025-01-03',
+        startTime: 1735862400,
+        matchUuid: 'mf-gold-repromote',
+        modeId: 21,
+        fromLevel: 20401,
+        toLevel: 20303,
+        isPromotion: false,
+        inFilteredMatches: false,
+      },
+      {
+        dateJst: '2025-02-01',
+        startTime: 1738368000,
+        matchUuid: 'mf-2',
+        modeId: 23,
+        fromLevel: 20303,
+        toLevel: 20401,
+        isPromotion: true,
+        inFilteredMatches: true,
+      },
+      {
+        dateJst: '2025-02-11',
+        startTime: 1739232000,
+        matchUuid: 'mf-5',
+        modeId: 24,
+        fromLevel: 20401,
+        toLevel: 20402,
+        isPromotion: true,
+        inFilteredMatches: true,
+      },
+    ]);
+
+    // 最終表示対局の後に除外卓で降段した期間（to=2025-01-15）でも降段イベントが返ること
+    const resGapEnd = await app.request(
+      '/api/matches?gameType=pl3&modes=23,24&from=2025-01-01&to=2025-01-15',
+    );
+    expect(resGapEnd.status).toBe(200);
+    const bodyGapEnd = (await resGapEnd.json()) as MatchesResponse;
+    expect(bodyGapEnd.series.map((p) => p.uuid)).toEqual(['mf-1']);
+    expect(bodyGapEnd.rankEvents).toHaveLength(1);
+    expect(bodyGapEnd.rankEvents?.[0]).toMatchObject({
+      dateJst: '2025-01-03',
+      fromLevel: 20401,
+      toLevel: 20303,
+      isPromotion: false,
+      inFilteredMatches: false,
+    });
   });
 
   it('CRUD /api/players manages guest DBs and isolates queries by playerId', async () => {

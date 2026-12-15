@@ -39,6 +39,7 @@ import type {
   LuckSkillTrendPoint,
   MatchesResponse,
   MatchListItem,
+  MatchRankEvent,
   MatchRecord,
   MatchSeriesPoint,
   MilestonesResponse,
@@ -639,6 +640,62 @@ function buildMatchSeries(
   }
 
   return points;
+}
+
+function extractRankEvents(params: {
+  readonly timelineMatches: readonly MatchRecord[];
+  readonly filteredMatches: readonly MatchRecord[];
+  readonly playerId: number;
+  readonly fromDate?: string;
+  readonly toDate?: string;
+  readonly isCountRange: boolean;
+  readonly hasSkip: boolean;
+}): MatchRankEvent[] {
+  const { timelineMatches, filteredMatches, playerId, fromDate, toDate, isCountRange, hasSkip } =
+    params;
+  if (filteredMatches.length === 0 || timelineMatches.length === 0) {
+    return [];
+  }
+
+  const firstVisible = filteredMatches[0]!;
+  const lastVisible = filteredMatches[filteredMatches.length - 1]!;
+  const filteredUuidSet = new Set(filteredMatches.map((m) => m.uuid));
+
+  const events: MatchRankEvent[] = [];
+  let prevLevel: number | null = null;
+
+  for (const m of timelineMatches) {
+    const level = extractPlayerLevel(m.rawJson, playerId);
+    if (level === null) {
+      continue;
+    }
+    if (prevLevel !== null && level !== prevLevel) {
+      const inLowerBound = isCountRange
+        ? m.startTime >= firstVisible.startTime
+        : fromDate !== undefined
+          ? m.dateJst >= fromDate
+          : m.startTime >= firstVisible.startTime;
+      const inUpperBound = isCountRange
+        ? !hasSkip || m.startTime <= lastVisible.startTime
+        : toDate === undefined || m.dateJst <= toDate;
+
+      if (inLowerBound && inUpperBound) {
+        events.push({
+          dateJst: m.dateJst,
+          startTime: m.startTime,
+          matchUuid: m.uuid,
+          modeId: m.modeId,
+          fromLevel: prevLevel,
+          toLevel: level,
+          isPromotion: level > prevLevel,
+          inFilteredMatches: filteredUuidSet.has(m.uuid),
+        });
+      }
+    }
+    prevLevel = level;
+  }
+
+  return events;
 }
 
 interface RankAnchor {
@@ -1726,13 +1783,20 @@ export function createApp(deps: ServerDependencies): Hono {
             timelineDailyStats: resolvedData.dailyStats,
           };
         }
+        const isCountRange = recent.value !== undefined || skip.value !== undefined;
+        const hasSkip = (skip.value ?? 0) > 0;
+        const timelineTo = isCountRange
+          ? hasSkip
+            ? lastMatch.dateJst
+            : undefined
+          : to.value;
         const allMatches = repo.queryMatches(
-          { gameType: gt.value, to: lastMatch.dateJst },
+          { gameType: gt.value, to: timelineTo },
           { order: 'asc', includeRawJson: true },
         );
         const allDailyStats = repo.queryDailyStats({
           gameType: gt.value,
-          to: lastMatch.dateJst,
+          to: timelineTo,
         });
         return {
           resolved: resolvedData,
@@ -1756,6 +1820,18 @@ export function createApp(deps: ServerDependencies): Hono {
       };
     });
 
+    const isCountRange = recent.value !== undefined || skip.value !== undefined;
+    const hasSkip = (skip.value ?? 0) > 0;
+    const rankEvents = extractRankEvents({
+      timelineMatches,
+      filteredMatches: resolved.ascMatches,
+      playerId: pid.value,
+      fromDate: from.value,
+      toDate: to.value,
+      isCountRange,
+      hasSkip,
+    });
+
     const response: MatchesResponse = {
       gameType: gt.value,
       from: resolved.resolvedFrom,
@@ -1771,6 +1847,7 @@ export function createApp(deps: ServerDependencies): Hono {
         timelineMatches,
         timelineDailyStats,
       ),
+      rankEvents,
     };
     return c.json(response);
   });

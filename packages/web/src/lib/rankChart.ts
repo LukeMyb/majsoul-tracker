@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { formatLevelLabel, getLevelPtSpec } from '@majsoul-tracker/shared';
+import { formatLevelLabel, getLevelPtSpec, getModeDefinition } from '@majsoul-tracker/shared';
+import type { MatchRankEvent, MatchSeriesPoint } from '@majsoul-tracker/shared';
 
 export const DEFAULT_PT_LINE_COLOR = '#38bdf8';
 
@@ -265,4 +266,177 @@ export function buildRankBoundaryLines(
   }
 
   return { lines, rankYMin, rankYMax };
+}
+
+export interface RankMilestoneEvent {
+  readonly idx: number;
+  readonly matchIndex: number;
+  readonly dateJst: string;
+  readonly fromLevel: number;
+  readonly toLevel: number;
+  readonly fromLabel: string;
+  readonly toLabel: string;
+  readonly isPromotion: boolean;
+  readonly inFilteredMatches: boolean;
+  readonly modeShortLabel: string | null;
+  readonly cumulativeGradingScore: number;
+  readonly rankProgressPt: number | null;
+}
+
+/**
+ * サーバーから返された全卓ベースの昇降段イベント（rankEvents）を、
+ * 現在表示中の series（卓フィルタ済み含む）のX軸インデックスへマッピングする。
+ * 除外卓で発生した昇降段は、直後の表示対局（存在しない場合は末尾対局）の位置に配置する。
+ */
+export function resolveRankMilestoneEvents(
+  series: readonly MatchSeriesPoint[],
+  rankEvents?: readonly MatchRankEvent[],
+): RankMilestoneEvent[] {
+  if (series.length === 0) {
+    return [];
+  }
+
+  if (rankEvents !== undefined) {
+    const uuidToIdx = new Map<string, number>();
+    for (let i = 0; i < series.length; i += 1) {
+      uuidToIdx.set(series[i]!.uuid, i);
+    }
+
+    const events: RankMilestoneEvent[] = [];
+    for (const ev of rankEvents) {
+      let idx = uuidToIdx.get(ev.matchUuid) ?? -1;
+      if (idx === -1) {
+        idx = series.findIndex((p) => p.startTime >= ev.startTime);
+        if (idx === -1) {
+          idx = series.length - 1;
+        }
+      }
+      const point = series[idx]!;
+      events.push({
+        idx,
+        matchIndex: point.index,
+        dateJst: ev.dateJst,
+        fromLevel: ev.fromLevel,
+        toLevel: ev.toLevel,
+        fromLabel: formatLevelLabel(ev.fromLevel) ?? String(ev.fromLevel),
+        toLabel: formatLevelLabel(ev.toLevel) ?? String(ev.toLevel),
+        isPromotion: ev.isPromotion,
+        inFilteredMatches: ev.inFilteredMatches,
+        modeShortLabel: getModeDefinition(ev.modeId)?.shortLabel ?? null,
+        cumulativeGradingScore: point.cumulativeGradingScore,
+        rankProgressPt: point.rankProgressPt,
+      });
+    }
+    return events;
+  }
+
+  const events: RankMilestoneEvent[] = [];
+  let prevLevel: number | null = null;
+  for (let i = 0; i < series.length; i += 1) {
+    const p = series[i]!;
+    if (p.level === null) continue;
+    if (prevLevel !== null && p.level !== prevLevel) {
+      events.push({
+        idx: i,
+        matchIndex: p.index,
+        dateJst: p.dateJst,
+        fromLevel: prevLevel,
+        toLevel: p.level,
+        fromLabel: formatLevelLabel(prevLevel) ?? String(prevLevel),
+        toLabel: formatLevelLabel(p.level) ?? String(p.level),
+        isPromotion: p.level > prevLevel,
+        inFilteredMatches: true,
+        modeShortLabel: getModeDefinition(p.modeId)?.shortLabel ?? null,
+        cumulativeGradingScore: p.cumulativeGradingScore,
+        rankProgressPt: p.rankProgressPt,
+      });
+    }
+    prevLevel = p.level;
+  }
+  return events;
+}
+
+export interface RankMilestoneGroupSummary {
+  readonly label: string;
+  readonly name: string;
+  readonly tone: 'promotion' | 'demotion' | 'mixed';
+  readonly hasPromotion: boolean;
+  readonly hasDemotion: boolean;
+}
+
+export function summarizeRankMilestoneGroup(
+  events: readonly RankMilestoneEvent[],
+): RankMilestoneGroupSummary {
+  const first = events[0]!;
+  const last = events[events.length - 1]!;
+  const hasPromotion = events.some((e) => e.isPromotion);
+  const hasDemotion = events.some((e) => !e.isPromotion);
+
+  if (events.length === 1) {
+    const arrow = first.isPromotion ? '↑' : '↓';
+    const suffix = first.inFilteredMatches ? '' : ' (他卓)';
+    return {
+      label: `${arrow}${first.toLabel}${suffix}`,
+      name: `${first.dateJst} ${first.fromLabel} → ${first.toLabel}${suffix}`,
+      tone: first.isPromotion ? 'promotion' : 'demotion',
+      hasPromotion,
+      hasDemotion,
+    };
+  }
+
+  if (hasDemotion && hasPromotion) {
+    if (events.length === 2) {
+      const a1 = first.isPromotion ? '↑' : '↓';
+      const a2 = last.isPromotion ? '↑' : '↓';
+      return {
+        label: `${a1}${first.toLabel}→${a2}${last.toLabel}`,
+        name: `${first.dateJst}〜${last.dateJst} 昇降段 (${events.length}件)`,
+        tone: 'mixed',
+        hasPromotion,
+        hasDemotion,
+      };
+    }
+    if (last.isPromotion) {
+      let lowest = first;
+      for (const e of events) {
+        if (e.toLevel < lowest.toLevel) lowest = e;
+      }
+      return {
+        label: `↓${lowest.toLabel}…↑${last.toLabel} (${events.length}件)`,
+        name: `${first.dateJst}〜${last.dateJst} 昇降段 (${events.length}件)`,
+        tone: 'mixed',
+        hasPromotion,
+        hasDemotion,
+      };
+    }
+    let highest = first;
+    for (const e of events) {
+      if (e.toLevel > highest.toLevel) highest = e;
+    }
+    return {
+      label: `↑${highest.toLabel}…↓${last.toLabel} (${events.length}件)`,
+      name: `${first.dateJst}〜${last.dateJst} 昇降段 (${events.length}件)`,
+      tone: 'mixed',
+      hasPromotion,
+      hasDemotion,
+    };
+  }
+
+  if (hasDemotion) {
+    return {
+      label: `↓${last.toLabel} (${events.length}件)`,
+      name: `${first.dateJst}〜${last.dateJst} 降段 (${events.length}件)`,
+      tone: 'demotion',
+      hasPromotion,
+      hasDemotion,
+    };
+  }
+
+  return {
+    label: `↑${last.toLabel} (${events.length}件)`,
+    name: `${first.dateJst}〜${last.dateJst} 昇段 (${events.length}件)`,
+    tone: 'promotion',
+    hasPromotion,
+    hasDemotion,
+  };
 }
