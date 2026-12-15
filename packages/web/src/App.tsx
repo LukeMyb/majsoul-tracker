@@ -36,6 +36,7 @@ import {
   usePersistedState,
   writeStorage,
 } from './lib/storage.js';
+import { resolveEffectiveSelectedModes } from './lib/modeFilter.js';
 import { CompareView } from './components/CompareView.js';
 import { DashboardView } from './components/DashboardView.js';
 import { ExportModal } from './components/ExportModal.js';
@@ -235,7 +236,7 @@ export default function App() {
       {},
       parseSelectedModesByGameType,
     );
-  const selectedModes = useMemo(
+  const rawSelectedModes = useMemo(
     () => selectedModesByGameType[gameType] ?? MODE_IDS_BY_GAME_TYPE[gameType],
     [selectedModesByGameType, gameType],
   );
@@ -276,6 +277,20 @@ export default function App() {
     return players.find((p) => p.playerId === targetId) ?? players[0] ?? null;
   }, [players, activePlayerId, selfPlayerId]);
 
+  const targetPlayerId = activePlayerId ?? selfPlayerId;
+  const currentPlayedModes = useMemo<readonly ModeId[] | undefined>(() => {
+    if (!config) return undefined;
+    if (targetPlayerId !== null && config.playerId !== targetPlayerId) {
+      return undefined;
+    }
+    return config.playedModes[gameType];
+  }, [config, targetPlayerId, gameType]);
+
+  const selectedModes = useMemo(
+    () => resolveEffectiveSelectedModes(rawSelectedModes, currentPlayedModes),
+    [rawSelectedModes, currentPlayedModes],
+  );
+
   const exportMetadataBase = useMemo(() => {
     let rangeLabel = '';
     if (activeTab !== 'compare') {
@@ -295,8 +310,14 @@ export default function App() {
     }
 
     const modeDefs = getModesForGameType(gameType);
+    const availableModeIds =
+      currentPlayedModes !== undefined && currentPlayedModes.length > 0
+        ? currentPlayedModes
+        : modeDefs.map((m) => m.id);
     const allSelected =
-      modeDefs.length > 0 && modeDefs.every((m) => selectedModes.includes(m.id));
+      selectedModes.length === 0 ||
+      (availableModeIds.length > 0 &&
+        availableModeIds.every((id) => selectedModes.includes(id)));
     const modesLabel = allSelected
       ? '全卓'
       : modeDefs
@@ -312,7 +333,7 @@ export default function App() {
       rangeLabel,
       modesLabel,
     };
-  }, [activeTab, currentRange, gameType, selectedModes, activePlayer]);
+  }, [activeTab, currentRange, gameType, selectedModes, currentPlayedModes, activePlayer]);
 
   const applyPlayersResponse = useCallback((res: { selfPlayerId: number; players: readonly PlayerSummary[] }) => {
     setSelfPlayerId(res.selfPlayerId);
@@ -909,6 +930,7 @@ export default function App() {
           onChangeRecentMatches={handleChangeRecentMatches}
           onResetSkipMatches={handleResetSkipMatches}
           selectedModes={selectedModes}
+          playedModes={currentPlayedModes}
           onChangeModes={handleChangeModes}
           milestones={milestones}
           showDateRange={activeTab !== 'compare'}
@@ -924,6 +946,7 @@ export default function App() {
               milestones={milestones}
               currentRank={config?.currentRanks[gameType] ?? null}
               levelDistribution={levelDistribution}
+              playedModes={currentPlayedModes}
               loading={loading}
               pageOffset={pageOffset}
               pageLimit={PAGE_LIMIT}

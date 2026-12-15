@@ -2,6 +2,11 @@ import { useState } from 'react';
 import { Calendar, Filter, Hash } from 'lucide-react';
 import { daysAgoJst, getModesForGameType, todayJst } from '@majsoul-tracker/shared';
 import type { GameType, Milestone, ModeId } from '@majsoul-tracker/shared';
+import {
+  computeToggledModes,
+  isSameModeSet,
+  resolveEffectiveSelectedModes,
+} from '../lib/modeFilter.js';
 
 export type RangeMode = 'date' | 'count';
 
@@ -17,6 +22,7 @@ interface GlobalFiltersProps {
   readonly onChangeRecentMatches: (count: number | null) => void;
   readonly onResetSkipMatches?: () => void;
   readonly selectedModes: readonly ModeId[];
+  readonly playedModes?: readonly ModeId[];
   readonly onChangeModes: (modes: readonly ModeId[]) => void;
   readonly milestones: readonly Milestone[];
   readonly showDateRange?: boolean;
@@ -36,6 +42,7 @@ export function GlobalFilters({
   onChangeRecentMatches,
   onResetSkipMatches,
   selectedModes,
+  playedModes,
   onChangeModes,
   milestones,
   showDateRange = true,
@@ -46,6 +53,18 @@ export function GlobalFilters({
   const allModeIds = modeDefs.map((m) => m.id);
   const eastModeIds = modeDefs.filter((m) => m.length === 'east').map((m) => m.id);
   const southModeIds = modeDefs.filter((m) => m.length === 'south').map((m) => m.id);
+
+  const availableModeIds =
+    playedModes === undefined
+      ? allModeIds
+      : allModeIds.filter((id) => playedModes.includes(id));
+  const availableEastModeIds = eastModeIds.filter((id) => availableModeIds.includes(id));
+  const availableSouthModeIds = southModeIds.filter((id) => availableModeIds.includes(id));
+  const effectiveSelectedModes = resolveEffectiveSelectedModes(selectedModes, playedModes);
+
+  const hasAnyAvailableMode = availableModeIds.length > 0;
+  const hasAvailableEast = availableEastModeIds.length > 0;
+  const hasAvailableSouth = availableSouthModeIds.length > 0;
 
   const today = todayJst();
   const thisMonthStart = `${today.slice(0, 7)}-01`;
@@ -68,16 +87,11 @@ export function GlobalFilters({
   };
 
   const toggleMode = (id: ModeId) => {
-    if (selectedModes.includes(id)) {
-      const next = selectedModes.filter((m) => m !== id);
-      onChangeModes(next.length > 0 ? next : allModeIds);
-    } else {
-      onChangeModes([...selectedModes, id]);
+    const next = computeToggledModes(gameType, effectiveSelectedModes, id, playedModes);
+    if (next !== null) {
+      onChangeModes(next);
     }
   };
-
-  const isSameSet = (a: readonly ModeId[], b: readonly ModeId[]) =>
-    a.length === b.length && b.every((x) => a.includes(x));
 
   return (
     <section className="rounded-xl border border-slate-800 bg-[#161b22] p-3 sm:p-3.5">
@@ -263,33 +277,45 @@ export function GlobalFilters({
 
           <button
             type="button"
+            disabled={!hasAnyAvailableMode}
             onClick={() => onChangeModes(allModeIds)}
+            title={hasAnyAvailableMode ? '対局記録のある全卓を選択' : '対局記録なし'}
             className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition ${
-              isSameSet(selectedModes, allModeIds)
-                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+              !hasAnyAvailableMode
+                ? 'cursor-not-allowed bg-slate-950/40 text-slate-600 opacity-50'
+                : isSameModeSet(effectiveSelectedModes, availableModeIds)
+                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                  : 'bg-slate-900 text-slate-400 hover:text-slate-200'
             }`}
           >
             全卓
           </button>
           <button
             type="button"
+            disabled={!hasAvailableEast}
             onClick={() => onChangeModes(eastModeIds)}
+            title={hasAvailableEast ? '東風卓を選択' : '東風の対局記録なし'}
             className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition ${
-              isSameSet(selectedModes, eastModeIds)
-                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+              !hasAvailableEast
+                ? 'cursor-not-allowed bg-slate-950/40 text-slate-600 opacity-50'
+                : isSameModeSet(effectiveSelectedModes, availableEastModeIds)
+                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                  : 'bg-slate-900 text-slate-400 hover:text-slate-200'
             }`}
           >
             東風
           </button>
           <button
             type="button"
+            disabled={!hasAvailableSouth}
             onClick={() => onChangeModes(southModeIds)}
+            title={hasAvailableSouth ? '半荘卓を選択' : '半荘の対局記録なし'}
             className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition ${
-              isSameSet(selectedModes, southModeIds)
-                ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
-                : 'bg-slate-900 text-slate-400 hover:text-slate-200'
+              !hasAvailableSouth
+                ? 'cursor-not-allowed bg-slate-950/40 text-slate-600 opacity-50'
+                : isSameModeSet(effectiveSelectedModes, availableSouthModeIds)
+                  ? 'bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40'
+                  : 'bg-slate-900 text-slate-400 hover:text-slate-200'
             }`}
           >
             半荘
@@ -298,17 +324,21 @@ export function GlobalFilters({
           <span className="mx-1 h-4 w-px shrink-0 bg-slate-800" />
 
           {modeDefs.map((mode) => {
-            const active = selectedModes.includes(mode.id);
+            const isAvailable = availableModeIds.includes(mode.id);
+            const active = isAvailable && effectiveSelectedModes.includes(mode.id);
             return (
               <button
                 key={mode.id}
                 type="button"
+                disabled={!isAvailable}
                 onClick={() => toggleMode(mode.id)}
-                title={mode.label}
+                title={isAvailable ? mode.label : `${mode.label}（対局記録なし）`}
                 className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition ${
-                  active
-                    ? 'bg-slate-700 text-slate-100 ring-1 ring-slate-600'
-                    : 'bg-slate-950 text-slate-500 hover:text-slate-300'
+                  !isAvailable
+                    ? 'cursor-not-allowed bg-slate-950/40 text-slate-600 opacity-50'
+                    : active
+                      ? 'bg-slate-700 text-slate-100 ring-1 ring-slate-600'
+                      : 'bg-slate-900 text-slate-400 ring-1 ring-slate-800 hover:text-slate-200'
                 }`}
               >
                 {mode.shortLabel}

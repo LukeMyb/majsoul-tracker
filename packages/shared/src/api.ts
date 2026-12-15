@@ -32,6 +32,7 @@ export interface ConfigResponse {
   readonly playerId: number;
   readonly dateRanges: Readonly<Record<GameType, GameTypeDateRange>>;
   readonly currentRanks: Readonly<Record<GameType, CurrentRankStatus | null>>;
+  readonly playedModes: Readonly<Record<GameType, readonly ModeId[]>>;
 }
 
 export interface PlayerSummary {

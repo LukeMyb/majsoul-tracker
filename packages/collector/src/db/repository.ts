@@ -1,3 +1,4 @@
+import { MODE_IDS_BY_GAME_TYPE } from '@majsoul-tracker/shared';
 import type {
   DailyStatsRecord,
   GameType,
@@ -325,6 +326,16 @@ export class TrackerRepository {
       )
       .get(gameType) as DateRange;
     return row;
+  }
+
+  getPlayedModeIds(gameType: GameType): ModeId[] {
+    const allowed = MODE_IDS_BY_GAME_TYPE[gameType];
+    const rows = this.db
+      .prepare('SELECT DISTINCT mode_id AS modeId FROM matches WHERE game_type = ? ORDER BY mode_id ASC')
+      .all(gameType) as Array<{ modeId: number }>;
+    return rows
+      .map((r) => r.modeId)
+      .filter((id): id is ModeId => allowed.includes(id as ModeId));
   }
 
   getDistinctMatchDayModes(

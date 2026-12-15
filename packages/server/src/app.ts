@@ -930,16 +930,23 @@ export function createApp(deps: ServerDependencies): Hono {
     const pid = parsePlayerIdParam(c.req.query('playerId'), config.playerId, dbManager);
     if (!pid.ok) return c.json({ error: pid.error }, pid.status);
 
-    const { dateRanges, currentRanks } = dbManager.withPlayerRepo(pid.value, (repo) => ({
-      dateRanges: {
-        pl4: repo.getDateRange('pl4'),
-        pl3: repo.getDateRange('pl3'),
-      },
-      currentRanks: {
-        pl4: resolveCurrentRankStatus(repo, 'pl4', pid.value),
-        pl3: resolveCurrentRankStatus(repo, 'pl3', pid.value),
-      },
-    }));
+    const { dateRanges, currentRanks, playedModes } = dbManager.withPlayerRepo(
+      pid.value,
+      (repo) => ({
+        dateRanges: {
+          pl4: repo.getDateRange('pl4'),
+          pl3: repo.getDateRange('pl3'),
+        },
+        currentRanks: {
+          pl4: resolveCurrentRankStatus(repo, 'pl4', pid.value),
+          pl3: resolveCurrentRankStatus(repo, 'pl3', pid.value),
+        },
+        playedModes: {
+          pl4: repo.getPlayedModeIds('pl4'),
+          pl3: repo.getPlayedModeIds('pl3'),
+        },
+      }),
+    );
 
     const response: ConfigResponse = {
       defaultGameType: config.defaultGameType,
@@ -947,6 +954,7 @@ export function createApp(deps: ServerDependencies): Hono {
       playerId: pid.value,
       dateRanges,
       currentRanks,
+      playedModes,
     };
     return c.json(response);
   });

@@ -25,6 +25,7 @@ import type {
   LevelDistributionSnapshot,
   MatchesResponse,
   Milestone,
+  ModeId,
   OverviewResponse,
   StyleShiftsResponse,
   StyleShiftSuggestion,
@@ -62,6 +63,7 @@ interface DashboardViewProps {
   readonly milestones: readonly Milestone[];
   readonly currentRank?: CurrentRankStatus | null;
   readonly levelDistribution?: LevelDistributionSnapshot | null;
+  readonly playedModes?: readonly ModeId[];
   readonly loading: boolean;
   readonly pageOffset: number;
   readonly pageLimit: number;
@@ -258,6 +260,7 @@ export function DashboardView({
   milestones,
   currentRank = null,
   levelDistribution = null,
+  playedModes,
   loading,
   pageOffset,
   pageLimit,
@@ -1173,8 +1176,13 @@ export function DashboardView({
     extended?.dealInRate !== undefined
       ? extended.winRate - extended.dealInRate
       : null;
+  const availableModeCount =
+    playedModes !== undefined ? playedModes.length : meta.modeIds.length;
   const isModeFiltered =
-    overview !== null && overview.modeIds.length > 0 && overview.modeIds.length < meta.modeIds.length;
+    overview !== null &&
+    availableModeCount > 0 &&
+    overview.modeIds.length > 0 &&
+    overview.modeIds.length < availableModeCount;
   const resolvedPeriodText =
     overview?.from && overview?.to
       ? overview.from === overview.to

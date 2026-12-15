@@ -169,7 +169,7 @@ describe('server REST API', () => {
     return createApp({ config: mockConfig, dbManager, client });
   }
 
-  it('GET /api/config returns defaultGameType and date ranges', async () => {
+  it('GET /api/config returns defaultGameType, date ranges, and playedModes', async () => {
     const app = makeApp();
     const res = await app.request('/api/config');
     expect(res.status).toBe(200);
@@ -181,6 +181,28 @@ describe('server REST API', () => {
       matchCount: 2,
     });
     expect(body.dateRanges.pl4.matchCount).toBe(1);
+    expect(body.playedModes).toEqual({
+      pl3: [24],
+      pl4: [9],
+    });
+  });
+
+  it('GET /api/config returns empty playedModes for a player with no matches', async () => {
+    const app = makeApp();
+    const createRes = await app.request('/api/players', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ playerId: 77777777, name: 'Empty' }),
+    });
+    expect(createRes.status).toBe(201);
+
+    const res = await app.request('/api/config?playerId=77777777');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as ConfigResponse;
+    expect(body.playedModes).toEqual({
+      pl3: [],
+      pl4: [],
+    });
   });
 
   it('GET /api/overview aggregates basic and extended stats', async () => {
