@@ -38,7 +38,6 @@ import {
   formatLevelTooltipHtml,
   getLevelBarStyle,
   getLevelColor,
-  getLevelTextStyle,
 } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { MetricFormat } from '../lib/statsCatalog.js';
@@ -46,6 +45,7 @@ import { createEnumParser, parseBoolean, usePersistedState } from '../lib/storag
 import { EChart } from './EChart.js';
 import type { BrushIndexRange } from './EChart.js';
 import type { RangeMode } from './GlobalFilters.js';
+import { RankLabel } from './RankLabel.js';
 
 interface DashboardViewProps {
   readonly gameType: GameType;
@@ -1378,7 +1378,6 @@ export function DashboardView({
 
           {/* 段位パフォーマンス（現在段位ptバー1本 ＋ 安定段位・期待値フラット2列） */}
           {(() => {
-            const curTextStyle = getLevelTextStyle(currentRank?.level);
             const curBarStyle = getLevelBarStyle(currentRank?.level);
             const curPct = currentRank ? Math.round(currentRank.progress * 100) : null;
             const refMode =
@@ -1401,7 +1400,6 @@ export function DashboardView({
                 ? Math.ceil(currentRank.remainingPt / expPt)
                 : null;
 
-            const stableTextStyle = getLevelTextStyle(rankPerf?.stableRankColorLevel);
             const stableProgressPct =
               rankPerf?.stableRankProgress !== null &&
               rankPerf?.stableRankProgress !== undefined
@@ -1442,12 +1440,12 @@ export function DashboardView({
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <div className="flex items-baseline gap-2">
                       <span className="text-xs font-medium text-slate-400">現在段位</span>
-                      <span
-                        className="inline-block text-sm font-bold tabular-nums"
-                        style={curTextStyle}
+                      <RankLabel
+                        level={currentRank?.level}
+                        className="text-sm font-bold tabular-nums"
                       >
                         {currentRank?.levelLabel ?? '—'}
-                      </span>
+                      </RankLabel>
                     </div>
                     {currentRank && !currentRank.isKonten ? (
                       <div className="text-xs tabular-nums">
@@ -1517,12 +1515,12 @@ export function DashboardView({
                       )}
                     </div>
                     <div className="mt-0.5 flex flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-x-1.5">
-                      <span
-                        className="inline-block whitespace-nowrap text-base font-bold tabular-nums"
-                        style={stableTextStyle}
+                      <RankLabel
+                        level={rankPerf?.stableRankColorLevel}
+                        className="text-base font-bold tabular-nums"
                       >
                         {rankPerf?.stableRankLabel ?? '—'}
-                      </span>
+                      </RankLabel>
                       {rankPerf?.nextStableRankLabel &&
                         stableProgressPct !== null &&
                         rankPerf.stableRankLabel !== '初心' && (
@@ -1893,27 +1891,30 @@ export function DashboardView({
               {brushPreview.startLevelLabel && brushPreview.endLevelLabel && (
                 <span className="inline-flex items-center gap-1 text-slate-400">
                   {brushPreview.startLevelLabel === brushPreview.endLevelLabel ? (
-                    <span
-                      className="inline-block font-semibold"
-                      style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                    <RankLabel
+                      level={brushPreview.startLevel}
+                      className="font-bold"
+                      fallbackColor="#cbd5e1"
                     >
                       {brushPreview.startLevelLabel}
-                    </span>
+                    </RankLabel>
                   ) : (
                     <>
-                      <span
-                        className="inline-block font-semibold"
-                        style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                      <RankLabel
+                        level={brushPreview.startLevel}
+                        className="font-bold"
+                        fallbackColor="#cbd5e1"
                       >
                         {brushPreview.startLevelLabel}
-                      </span>
+                      </RankLabel>
                       <span>→</span>
-                      <span
-                        className="inline-block font-semibold"
-                        style={getLevelTextStyle(brushPreview.endLevel, '#cbd5e1')}
+                      <RankLabel
+                        level={brushPreview.endLevel}
+                        className="font-bold"
+                        fallbackColor="#cbd5e1"
                       >
                         {brushPreview.endLevelLabel}
-                      </span>
+                      </RankLabel>
                     </>
                   )}
                 </span>
@@ -2226,12 +2227,13 @@ export function DashboardView({
                 <dd className="font-semibold tabular-nums">
                   {rankPerf?.stableRankLabel ? (
                     <>
-                      <span
-                        className="inline-block"
-                        style={getLevelTextStyle(rankPerf.stableRankColorLevel, '#cbd5e1')}
+                      <RankLabel
+                        level={rankPerf.stableRankColorLevel}
+                        className="font-bold"
+                        fallbackColor="#cbd5e1"
                       >
                         {rankPerf.stableRankLabel}
-                      </span>
+                      </RankLabel>
                       {rankPerf.nextStableRankLabel &&
                         rankPerf.stableRankLabel !== '初心' &&
                         rankPerf.stableRankProgress !== null && (

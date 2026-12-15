@@ -18,52 +18,52 @@ export interface LevelTierMeta {
 export const LEVEL_TIER_META: Readonly<Record<number, LevelTierMeta>> = {
   1: {
     label: '初心',
-    color: '#b9c94e',
-    textGradient: 'linear-gradient(180deg, #f4eb7e 0%, #b9c94e 52%, #869c39 100%)',
-    barGradient: 'linear-gradient(90deg, #7c9232 0%, #b9c94e 60%, #edf07e 100%)',
-    glowColor: 'rgba(185, 201, 78, 0.3)',
+    color: '#aebd54',
+    textGradient: 'linear-gradient(180deg, #ede27c 12%, #a8b94d 54%, #7a8a35 92%)',
+    barGradient: 'linear-gradient(90deg, #748430 0%, #aebd54 60%, #e8de78 100%)',
+    glowColor: 'rgba(174, 189, 84, 0.24)',
   },
   2: {
     label: '雀士',
-    color: '#52ba2c',
-    textGradient: 'linear-gradient(180deg, #b5e846 0%, #4cb825 52%, #2d8e20 100%)',
-    barGradient: 'linear-gradient(90deg, #277d1c 0%, #52ba2c 60%, #a8e442 100%)',
-    glowColor: 'rgba(82, 186, 44, 0.32)',
+    color: '#4fa834',
+    textGradient: 'linear-gradient(180deg, #a8d957 12%, #47a32b 54%, #267524 92%)',
+    barGradient: 'linear-gradient(90deg, #256e22 0%, #4fa834 60%, #a2d454 100%)',
+    glowColor: 'rgba(79, 168, 52, 0.25)',
   },
   3: {
     label: '雀傑',
-    color: '#e6bf4d',
-    textGradient: 'linear-gradient(180deg, #fff1a8 0%, #ecc654 50%, #c49830 100%)',
-    barGradient: 'linear-gradient(90deg, #a88028 0%, #e6bf4d 60%, #fae38c 100%)',
-    glowColor: 'rgba(236, 198, 84, 0.3)',
+    color: '#d6b14e',
+    textGradient: 'linear-gradient(180deg, #f0dc8c 12%, #d2ab48 54%, #9b782b 92%)',
+    barGradient: 'linear-gradient(90deg, #947128 0%, #d6b14e 60%, #eed988 100%)',
+    glowColor: 'rgba(214, 177, 78, 0.25)',
   },
   4: {
     label: '雀豪',
-    color: '#dd7f38',
-    textGradient: 'linear-gradient(180deg, #f9c76b 0%, #de7e34 50%, #b55422 100%)',
-    barGradient: 'linear-gradient(90deg, #98431b 0%, #dd7f38 60%, #f5c266 100%)',
-    glowColor: 'rgba(222, 126, 52, 0.32)',
+    color: '#ce7e3e',
+    textGradient: 'linear-gradient(180deg, #e8b366 12%, #c97838 54%, #914a22 92%)',
+    barGradient: 'linear-gradient(90deg, #8a441e 0%, #ce7e3e 60%, #e5ae60 100%)',
+    glowColor: 'rgba(206, 126, 62, 0.26)',
   },
   5: {
     label: '雀聖',
-    color: '#eb445a',
-    textGradient: 'linear-gradient(180deg, #ff8a7d 0%, #e63953 50%, #bf1f42 100%)',
-    barGradient: 'linear-gradient(90deg, #a31839 0%, #e63953 60%, #ff8578 100%)',
-    glowColor: 'rgba(235, 68, 90, 0.34)',
+    color: '#d14b65',
+    textGradient: 'linear-gradient(180deg, #f3988e 12%, #cb415c 54%, #942745 92%)',
+    barGradient: 'linear-gradient(90deg, #8b223e 0%, #cb415c 60%, #f0958b 100%)',
+    glowColor: 'rgba(209, 75, 101, 0.25)',
   },
   6: {
     label: '魂天',
-    color: '#67c9ea',
-    textGradient: 'linear-gradient(180deg, #9cecff 0%, #4f92ec 52%, #7263de 100%)',
-    barGradient: 'linear-gradient(90deg, #5648c2 0%, #3e80dc 50%, #86e3ff 100%)',
-    glowColor: 'rgba(103, 201, 234, 0.38)',
+    color: '#64b8d6',
+    textGradient: 'linear-gradient(180deg, #8ed8ed 12%, #4a7ec7 54%, #6258b5 92%)',
+    barGradient: 'linear-gradient(90deg, #564da6 0%, #487bc4 52%, #8ad4ea 100%)',
+    glowColor: 'rgba(100, 184, 214, 0.28)',
   },
   7: {
     label: '魂天',
-    color: '#67c9ea',
-    textGradient: 'linear-gradient(180deg, #9cecff 0%, #4f92ec 52%, #7263de 100%)',
-    barGradient: 'linear-gradient(90deg, #5648c2 0%, #3e80dc 50%, #86e3ff 100%)',
-    glowColor: 'rgba(103, 201, 234, 0.38)',
+    color: '#64b8d6',
+    textGradient: 'linear-gradient(180deg, #8ed8ed 12%, #4a7ec7 54%, #6258b5 92%)',
+    barGradient: 'linear-gradient(90deg, #564da6 0%, #487bc4 52%, #8ad4ea 100%)',
+    glowColor: 'rgba(100, 184, 214, 0.28)',
   },
 };
 
@@ -93,6 +93,7 @@ export function getLevelTextStyle(
     return { color: fallbackColor };
   }
   return {
+    lineHeight: 1.15,
     backgroundImage: meta.textGradient,
     WebkitBackgroundClip: 'text',
     backgroundClip: 'text',
@@ -133,7 +134,7 @@ export function formatLevelTooltipHtml(
   if (!meta) {
     return `<strong style="color:${DEFAULT_PT_LINE_COLOR};">${label}</strong>`;
   }
-  return `<strong style="display:inline-block;background-image:${meta.textGradient};-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 4px ${meta.glowColor});">${label}</strong>`;
+  return `<strong style="display:inline-block;line-height:1.15;background-image:${meta.textGradient};-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;filter:drop-shadow(0 0 4px ${meta.glowColor});">${label}</strong>`;
 }
 
 export interface VisualMapPiece {

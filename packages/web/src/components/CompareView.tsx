@@ -25,7 +25,6 @@ import {
   DEFAULT_PT_LINE_COLOR,
   formatLevelTooltipHtml,
   getLevelColor,
-  getLevelTextStyle,
 } from '../lib/rankChart.js';
 import { EXTENDED_STAT_CATEGORIES } from '../lib/statsCatalog.js';
 import type { BetterDirection, MetricFormat } from '../lib/statsCatalog.js';
@@ -38,6 +37,7 @@ import {
 } from '../lib/storage.js';
 import { EChart } from './EChart.js';
 import type { BrushIndexRange } from './EChart.js';
+import { RankLabel } from './RankLabel.js';
 
 interface CompareViewProps {
   readonly playerId: number | null;
@@ -737,12 +737,13 @@ export function CompareView({
     if (!rankPerf?.stableRankLabel) return '—';
     return (
       <>
-        <span
-          className="inline-block font-semibold"
-          style={getLevelTextStyle(rankPerf.stableRankColorLevel, fallbackColor)}
+        <RankLabel
+          level={rankPerf.stableRankColorLevel}
+          className="font-bold"
+          fallbackColor={fallbackColor}
         >
           {rankPerf.stableRankLabel}
-        </span>
+        </RankLabel>
         {rankPerf.nextStableRankLabel &&
           rankPerf.stableRankLabel !== '初心' &&
           rankPerf.stableRankProgress !== null && (
@@ -1194,27 +1195,30 @@ export function CompareView({
               {brushPreview.startLevelLabel && brushPreview.endLevelLabel && (
                 <span className="inline-flex items-center gap-1 text-slate-400">
                   {brushPreview.startLevelLabel === brushPreview.endLevelLabel ? (
-                    <span
-                      className="inline-block font-semibold"
-                      style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                    <RankLabel
+                      level={brushPreview.startLevel}
+                      className="font-bold"
+                      fallbackColor="#cbd5e1"
                     >
                       {brushPreview.startLevelLabel}
-                    </span>
+                    </RankLabel>
                   ) : (
                     <>
-                      <span
-                        className="inline-block font-semibold"
-                        style={getLevelTextStyle(brushPreview.startLevel, '#cbd5e1')}
+                      <RankLabel
+                        level={brushPreview.startLevel}
+                        className="font-bold"
+                        fallbackColor="#cbd5e1"
                       >
                         {brushPreview.startLevelLabel}
-                      </span>
+                      </RankLabel>
                       <span>→</span>
-                      <span
-                        className="inline-block font-semibold"
-                        style={getLevelTextStyle(brushPreview.endLevel, '#cbd5e1')}
+                      <RankLabel
+                        level={brushPreview.endLevel}
+                        className="font-bold"
+                        fallbackColor="#cbd5e1"
                       >
                         {brushPreview.endLevelLabel}
-                      </span>
+                      </RankLabel>
                     </>
                   )}
                 </span>
