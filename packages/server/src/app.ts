@@ -1507,7 +1507,36 @@ export function createApp(deps: ServerDependencies): Hono {
           : null,
     }));
 
-    let baseline = buildRoomBaseline(gt.value, modes.value);
+    const buildModeWeights = (
+      dailyStats: readonly DailyStatsRecord[],
+      extendedStatsList: readonly PlayerExtendedStats[],
+      matches: readonly MatchRecord[],
+    ): Map<ModeId, number> => {
+      const weights = new Map<ModeId, number>();
+      let total = 0;
+      for (let i = 0; i < dailyStats.length; i += 1) {
+        const d = dailyStats[i]!;
+        const c = (extendedStatsList[i] ?? d.extendedStats).count;
+        if (Number.isFinite(c) && c > 0) {
+          weights.set(d.modeId, (weights.get(d.modeId) ?? 0) + c);
+          total += c;
+        }
+      }
+      if (total === 0) {
+        for (const m of matches) {
+          weights.set(m.modeId, (weights.get(m.modeId) ?? 0) + 1);
+        }
+      }
+      return weights;
+    };
+
+    const summaryModeWeights = buildModeWeights(
+      resolved.dailyStats,
+      resolved.extendedStatsList,
+      resolved.ascMatches,
+    );
+
+    let baseline = buildRoomBaseline(gt.value, modes.value, summaryModeWeights);
     let effectiveBaselineMode: AnalysisBaselineMode = 'room';
     let baselineMatchCount = 0;
     let baselineRoundCount = 0;
@@ -1518,7 +1547,12 @@ export function createApp(deps: ServerDependencies): Hono {
       baselineMatchCount = allBasic.matchCount;
       baselineRoundCount = allExt.roundCount;
       if (allExt.roundCount > 0) {
-        baseline = buildSelfBaseline(gt.value, modes.value, allBasic, allExt);
+        const allModeWeights = buildModeWeights(
+          allResolved.dailyStats,
+          allResolved.extendedStatsList,
+          allResolved.ascMatches,
+        );
+        baseline = buildSelfBaseline(gt.value, modes.value, allBasic, allExt, allModeWeights);
         effectiveBaselineMode = 'self';
       }
     }
@@ -1553,6 +1587,8 @@ export function createApp(deps: ServerDependencies): Hono {
         }
 
         const chunkExtStats: PlayerExtendedStats[] = [];
+        const chunkModeWeights = new Map<ModeId, number>();
+        let chunkRoundWeightTotal = 0;
         for (const [key, cnt] of chunkCountByKey.entries()) {
           const d = dailyByKey.get(key);
           if (!d || d.extendedStats.count <= 0) continue;
@@ -1567,12 +1603,25 @@ export function createApp(deps: ServerDependencies): Hono {
             ...d.extendedStats,
             count: scaledCount,
           });
+          chunkModeWeights.set(d.modeId, (chunkModeWeights.get(d.modeId) ?? 0) + scaledCount);
+          chunkRoundWeightTotal += scaledCount;
+        }
+        if (chunkRoundWeightTotal === 0) {
+          for (const m of chunk) {
+            chunkModeWeights.set(m.modeId, (chunkModeWeights.get(m.modeId) ?? 0) + 1);
+          }
         }
 
         const basic = aggregateMatches(gt.value, chunk);
         const ext = aggregateExtendedStatsForAnalysis(chunkExtStats);
         const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
-        const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
+        const pointBaseline =
+          effectiveBaselineMode === 'room'
+            ? buildRoomBaseline(gt.value, modes.value, chunkModeWeights)
+            : baseline;
+        const snap = hasStats
+          ? computeLuckSkillSnapshot(gt.value, basic, ext, pointBaseline)
+          : null;
         points.push({
           bucket: `${endMatchIndex}戦`,
           matchCount: basic.matchCount,
@@ -1590,14 +1639,14 @@ export function createApp(deps: ServerDependencies): Hono {
     } else {
       const bucketMap = new Map<
         string,
-        { matches: MatchRecord[]; stats: PlayerExtendedStats[] }
+        { matches: MatchRecord[]; dailyStats: DailyStatsRecord[]; stats: PlayerExtendedStats[] }
       >();
 
       for (const m of resolved.ascMatches) {
         const key = getBucketKey(m.dateJst, granularity);
         let entry = bucketMap.get(key);
         if (!entry) {
-          entry = { matches: [], stats: [] };
+          entry = { matches: [], dailyStats: [], stats: [] };
           bucketMap.set(key, entry);
         }
         entry.matches.push(m);
@@ -1609,9 +1658,10 @@ export function createApp(deps: ServerDependencies): Hono {
         const key = getBucketKey(d.dateJst, granularity);
         let entry = bucketMap.get(key);
         if (!entry) {
-          entry = { matches: [], stats: [] };
+          entry = { matches: [], dailyStats: [], stats: [] };
           bucketMap.set(key, entry);
         }
+        entry.dailyStats.push(d);
         entry.stats.push(extStat);
       }
 
@@ -1621,7 +1671,17 @@ export function createApp(deps: ServerDependencies): Hono {
         const basic = aggregateMatches(gt.value, entry.matches);
         const ext = aggregateExtendedStatsForAnalysis(entry.stats);
         const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
-        const snap = hasStats ? computeLuckSkillSnapshot(gt.value, basic, ext, baseline) : null;
+        const pointBaseline =
+          effectiveBaselineMode === 'room'
+            ? buildRoomBaseline(
+                gt.value,
+                modes.value,
+                buildModeWeights(entry.dailyStats, entry.stats, entry.matches),
+              )
+            : baseline;
+        const snap = hasStats
+          ? computeLuckSkillSnapshot(gt.value, basic, ext, pointBaseline)
+          : null;
         return {
           bucket,
           matchCount: basic.matchCount,

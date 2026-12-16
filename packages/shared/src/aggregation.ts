@@ -311,9 +311,27 @@ export function aggregateExtendedStats(
     addWeightedRate(riichiRate, s['立直率'], c);
     addWeightedRate(drawRate, s['流局率'], c);
     addWeightedRate(blownRate, s['被炸率'], c);
-    addWeighted(avgPointEfficiency, s['打点效率'], c);
-    addWeighted(dealInPointLoss, s['铳点损失'], c);
-    addWeighted(netPointEfficiency, s['净打点效率'], c);
+    // 牌譜屋の日次APIは和了0回で打点效率=null・放銃0回で铳点损失=null・どちらか0回で净打点效率=nullを返す。
+    // 発生0回の日は0扱い・差分で補完し、無放銃日や無和了日の欠落バイアスを防ぐ。
+    const dayPointEfficiency = isFiniteNumber(s['打点效率'])
+      ? s['打点效率']
+      : estWins === 0
+        ? 0
+        : null;
+    const dayDealInLoss = isFiniteNumber(s['铳点损失'])
+      ? s['铳点损失']
+      : estDealIns === 0
+        ? 0
+        : null;
+    const dayNetPointEfficiency = isFiniteNumber(s['净打点效率'])
+      ? s['净打点效率']
+      : dayPointEfficiency !== null && dayDealInLoss !== null
+        ? dayPointEfficiency - dayDealInLoss
+        : null;
+
+    addWeighted(avgPointEfficiency, dayPointEfficiency, c);
+    addWeighted(dealInPointLoss, dayDealInLoss, c);
+    addWeighted(netPointEfficiency, dayNetPointEfficiency, c);
     addWeighted(avgStartingShanten, s['平均起手向听'], c);
     addWeighted(avgStartingShantenDealer, s['平均起手向听亲'], c);
     addWeighted(avgStartingShantenNonDealer, s['平均起手向听子'], c);

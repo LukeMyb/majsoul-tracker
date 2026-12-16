@@ -8,6 +8,7 @@ import {
   buildSelfBaseline,
   classifyQuadrant,
   computeLuckSkillSnapshot,
+  computeNormalizedStartingShanten,
   NEUTRAL_SCORE_THRESHOLD,
 } from './luckSkill.js';
 
@@ -32,50 +33,50 @@ function makeBasic(overrides: Partial<BasicStatsSummary> = {}): BasicStatsSummar
 
 function makeExtended(overrides: Partial<ExtendedStatsSummary> = {}): ExtendedStatsSummary {
   return {
-    roundCount: 900,
-    winRate: 0.222,
-    dealInRate: 0.13,
-    callRate: 0.34,
-    riichiRate: 0.2,
-    drawRate: 0.14,
-    blownRate: 0.083,
-    avgPointEfficiency: 1450,
-    dealInPointLoss: 690,
-    netPointEfficiency: 760,
-    avgStartingShanten: 3.37,
-    avgStartingShantenDealer: 3.37,
-    avgStartingShantenNonDealer: 3.37,
-    avgWinScore: 6500,
-    tsumoRate: 0.38,
+    roundCount: 1000,
+    winRate: 0.2171,
+    dealInRate: 0.1367,
+    callRate: 0.317,
+    riichiRate: 0.192,
+    drawRate: 0.129,
+    blownRate: 0.1008,
+    avgPointEfficiency: 1425,
+    dealInPointLoss: 763,
+    netPointEfficiency: 662,
+    avgStartingShanten: 3.481,
+    avgStartingShantenDealer: 3.166,
+    avgStartingShantenNonDealer: 3.586,
+    avgWinScore: 6560,
+    tsumoRate: 0.368,
     damaRate: 0.12,
     avgWinTurn: 12.1,
-    avgDealInScore: 5250,
-    dealInWhileRiichiRate: 0.23,
+    avgDealInScore: 5590,
+    dealInWhileRiichiRate: 0.1953,
     dealInWhileCallRate: 0.35,
-    riichiWinRate: 0.52,
-    riichiDealInRate: 0.135,
-    riichiNonInstantDealInRate: 0.11,
+    riichiWinRate: 0.4998,
+    riichiDealInRate: 0.14,
+    riichiNonInstantDealInRate: 0.1035,
     riichiDrawRate: 0.19,
-    avgRiichiTurn: 9.3,
-    riichiNetScore: 2500,
-    firstRiichiRate: 0.77,
-    chaseRiichiRate: 0.15,
-    chasedRiichiRate: 0.195,
-    furitenRiichiRate: 0.03,
-    riichiGoodShapeRate: 0.6,
-    riichiMultiWaitRate: 0.6,
-    riichiGoodShape2Rate: 0.47,
-    ippatsuRate: 0.2,
-    uraDoraRate: 0.31,
+    avgRiichiTurn: 9.5,
+    riichiNetScore: 2950,
+    firstRiichiRate: 0.8037,
+    chaseRiichiRate: 0.1963,
+    chasedRiichiRate: 0.1985,
+    furitenRiichiRate: 0.015,
+    riichiGoodShapeRate: 0.74,
+    riichiMultiWaitRate: 0.74,
+    riichiGoodShape2Rate: 0.4813,
+    ippatsuRate: 0.2004,
+    uraDoraRate: 0.3196,
     riichiAvgIncome: 7700,
     riichiAvgExpense: 5700,
-    callWinRate: 0.295,
-    callDealInRate: 0.135,
+    callWinRate: 0.3053,
+    callDealInRate: 0.1448,
     callDrawRate: 0.14,
-    drawTenpaiRate: 0.47,
-    avgBlownScore: 7800,
-    riichiWinCount: 94,
-    callWinCount: 90,
+    drawTenpaiRate: 0.4625,
+    avgBlownScore: 10486,
+    riichiWinCount: 96,
+    callWinCount: 97,
     damaWinCount: 24,
     dealInToRiichiCount: 50,
     dealInToCallCount: 40,
@@ -95,6 +96,7 @@ describe('luckSkill', () => {
     expect(Math.abs(snapshot.luckScore)).toBeLessThan(1);
     expect(snapshot.quadrant).toBe('neutral');
     expect(snapshot.confidence).toBe('high');
+    expect(snapshot.skillFactors.some((f) => f.id === 'drawTenpaiRate')).toBe(false);
   });
 
   it('classifies strong skill + bad luck as unlucky_strong', () => {
@@ -104,17 +106,19 @@ describe('luckSkill', () => {
       makeBasic({ avgRank: 2.75 }),
       makeExtended({
         dealInRate: 0.095,
-        dealInWhileRiichiRate: 0.3,
-        netPointEfficiency: 1050,
-        riichiGoodShape2Rate: 0.56,
-        firstRiichiRate: 0.85,
-        avgStartingShanten: 3.52,
+        dealInWhileRiichiRate: 0.28,
+        netPointEfficiency: 960,
+        riichiGoodShape2Rate: 0.57,
+        firstRiichiRate: 0.87,
+        avgStartingShanten: 3.63,
+        avgStartingShantenDealer: 3.32,
+        avgStartingShantenNonDealer: 3.73,
         uraDoraRate: 0.16,
         ippatsuRate: 0.1,
-        riichiWinRate: 0.42,
+        riichiWinRate: 0.41,
         riichiNonInstantDealInRate: 0.16,
         blownRate: 0.16,
-        avgBlownScore: 8500,
+        avgBlownScore: 11200,
       }),
       baseline,
     );
@@ -131,17 +135,19 @@ describe('luckSkill', () => {
       'pl4',
       makeBasic({ avgRank: 2.15 }),
       makeExtended({
-        dealInRate: 0.17,
+        dealInRate: 0.175,
         dealInWhileRiichiRate: 0.15,
-        netPointEfficiency: 420,
+        netPointEfficiency: 340,
         riichiGoodShape2Rate: 0.36,
-        avgDealInScore: 6300,
-        avgStartingShanten: 3.22,
-        uraDoraRate: 0.46,
+        avgDealInScore: 6400,
+        avgStartingShanten: 3.34,
+        avgStartingShantenDealer: 3.02,
+        avgStartingShantenNonDealer: 3.44,
+        uraDoraRate: 0.47,
         ippatsuRate: 0.34,
-        riichiWinRate: 0.63,
-        blownRate: 0.03,
-        avgBlownScore: 7000,
+        riichiWinRate: 0.62,
+        blownRate: 0.04,
+        avgBlownScore: 9500,
       }),
       baseline,
     );
@@ -161,18 +167,24 @@ describe('luckSkill', () => {
       rankRates: [0.4, 0.35, 0.25],
     });
     const ext = makeExtended({
+      roundCount: 865,
       winRate: 0.32,
-      dealInRate: 0.11,
-      avgDealInScore: 9000,
+      dealInRate: 0.12,
+      dealInWhileRiichiRate: 0.25,
+      avgDealInScore: 8800,
       avgStartingShanten: 3.18,
-      uraDoraRate: 0.45,
+      avgStartingShantenDealer: 2.89,
+      avgStartingShantenNonDealer: 3.32,
+      uraDoraRate: 0.47,
       ippatsuRate: 0.28,
-      riichiWinRate: 0.62,
+      riichiWinRate: 0.61,
       riichiGoodShape2Rate: 0.56,
-      firstRiichiRate: 0.84,
+      firstRiichiRate: 0.85,
+      callWinRate: 0.42,
+      callDealInRate: 0.13,
       netPointEfficiency: 1450,
       blownRate: 0.1,
-      avgBlownScore: 10000,
+      avgBlownScore: 10500,
     });
 
     const roomSnap = computeLuckSkillSnapshot('pl3', basic, ext, pl3Base);
@@ -186,6 +198,65 @@ describe('luckSkill', () => {
     expect(Math.abs(selfSnap.skillScore)).toBeLessThan(1);
     expect(Math.abs(selfSnap.luckScore)).toBeLessThan(1);
     expect(selfSnap.quadrant).toBe('neutral');
+  });
+
+  it('weights room baseline by played mode weights and differentiates East vs South', () => {
+    const goldEast = buildRoomBaseline('pl3', [21]);
+    const jadeSouth = buildRoomBaseline('pl3', [24]);
+    expect(goldEast.nonRiichiDealInRate).toBeGreaterThan(jadeSouth.nonRiichiDealInRate);
+    expect(goldEast.riichiGoodShape2Rate).toBeLessThan(jadeSouth.riichiGoodShape2Rate);
+
+    const weighted = buildRoomBaseline('pl3', [21, 24], new Map([[21, 900], [24, 100]]));
+    const unweighted = buildRoomBaseline('pl3', [21, 24]);
+    expect(weighted.nonRiichiDealInRate).toBeCloseTo(
+      goldEast.nonRiichiDealInRate * 0.9 + jadeSouth.nonRiichiDealInRate * 0.1,
+      6,
+    );
+    expect(Math.abs(weighted.nonRiichiDealInRate - goldEast.nonRiichiDealInRate)).toBeLessThan(
+      Math.abs(unweighted.nonRiichiDealInRate - goldEast.nonRiichiDealInRate),
+    );
+  });
+
+  it('scales rankSlope dynamically by rounds per match (East vs South)', () => {
+    const pl3EastBase = buildRoomBaseline('pl3', [21]);
+    const pl3SouthBase = buildRoomBaseline('pl3', [24]);
+
+    const eastSnap = computeLuckSkillSnapshot(
+      'pl3',
+      makeBasic({ gameType: 'pl3', matchCount: 100, avgRank: 2.0 }),
+      makeExtended({ roundCount: 440, netPointEfficiency: pl3EastBase.netPointEfficiency + 500 }),
+      pl3EastBase,
+    );
+    const southSnap = computeLuckSkillSnapshot(
+      'pl3',
+      makeBasic({ gameType: 'pl3', matchCount: 100, avgRank: 2.0 }),
+      makeExtended({ roundCount: 880, netPointEfficiency: pl3SouthBase.netPointEfficiency + 500 }),
+      pl3SouthBase,
+    );
+
+    // Same +500 netPointEfficiency should shift expectedAvgRank roughly twice as much in South as in East
+    const eastShift = 2.0 - eastSnap.expectedAvgRank!;
+    const southShift = 2.0 - southSnap.expectedAvgRank!;
+    expect(southShift / eastShift).toBeCloseTo(2.0, 2);
+  });
+
+  it('normalizes starting shanten by fixed dealer/non-dealer ratio and uses dealer-round sampleSize for blownLossIndex', () => {
+    const ext = makeExtended({
+      roundCount: 400,
+      avgStartingShanten: 3.3, // artificially lowered by high dealer ratio
+      avgStartingShantenDealer: 3.166,
+      avgStartingShantenNonDealer: 3.586,
+    });
+    const norm = computeNormalizedStartingShanten('pl4', ext);
+    expect(norm).toBeCloseTo(0.25 * 3.166 + 0.75 * 3.586, 5);
+
+    const baseline = buildRoomBaseline('pl4', [12]);
+    const snap = computeLuckSkillSnapshot('pl4', makeBasic({ matchCount: 40 }), ext, baseline);
+    const shantenFactor = snap.luckFactors.find((f) => f.id === 'avgStartingShanten')!;
+    expect(shantenFactor.actual).toBeCloseTo(norm!, 5);
+
+    const blownFactor = snap.luckFactors.find((f) => f.id === 'blownLossIndex')!;
+    expect(blownFactor.sampleSize).toBe(100); // 400 / 4 players
   });
 
   it('treats daily null rate fields as 0 when denominator > 0 in aggregateExtendedStatsForAnalysis', () => {

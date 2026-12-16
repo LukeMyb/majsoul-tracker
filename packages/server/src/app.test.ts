@@ -398,6 +398,15 @@ describe('server REST API', () => {
     expect(roomBody.points[0]?.bucket).toBe('2026-11-01');
     expect(roomBody.points[1]?.bucket).toBe('2026-11-10');
 
+    // 全卓指定でも実対局が mode 24 のみなら mode 24（玉南）基準で重み付けされることを確認
+    const mode24OnlyRes = await app.request(
+      '/api/luck-skill?gameType=pl3&modes=24&granularity=day&baseline=room',
+    );
+    expect(mode24OnlyRes.status).toBe(200);
+    const mode24OnlyBody = (await mode24OnlyRes.json()) as LuckSkillResponse;
+    expect(roomBody.summary.skillScore).toBe(mode24OnlyBody.summary.skillScore);
+    expect(roomBody.summary.luckScore).toBe(mode24OnlyBody.summary.luckScore);
+
     const selfRes = await app.request(
       '/api/luck-skill?gameType=pl3&granularity=day&baseline=self',
     );

@@ -139,6 +139,7 @@ export {
   computeBlownLossIndex,
   computeLuckSkillSnapshot,
   computeNonRiichiDealInRate,
+  computeNormalizedStartingShanten,
   NEUTRAL_SCORE_THRESHOLD,
 } from './luckSkill.js';
 export type {
@@ -153,6 +154,7 @@ export type {
   LuckSkillSnapshot,
   LuckSkillTrendPoint,
   MetricContribution,
+  ModeWeightInput,
 } from './luckSkill.js';
 
 export { detectStyleShifts } from './styleShift.js';

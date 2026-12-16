@@ -257,6 +257,41 @@ describe('aggregateExtendedStats', () => {
     expect(res.callWinRate).toBeCloseTo(0.25);
     expect(res.drawTenpaiRate).toBeCloseTo(0.25);
   });
+
+  it('fills null point efficiency metrics as 0 when wins or deal-ins are 0', () => {
+    const zeroDealInDay: PlayerExtendedStats = {
+      count: 10,
+      和牌率: 0.3,
+      放铳率: null,
+      打点效率: 2000,
+      铳点损失: null,
+      净打点效率: null,
+    };
+    const zeroWinDay: PlayerExtendedStats = {
+      count: 10,
+      和牌率: null,
+      放铳率: 0.2,
+      打点效率: null,
+      铳点损失: 1600,
+      净打点效率: null,
+    };
+    const normalDay: PlayerExtendedStats = {
+      count: 20,
+      和牌率: 0.25,
+      放铳率: 0.1,
+      打点效率: 1500,
+      铳点损失: 600,
+      净打点效率: 900,
+    };
+
+    const res = aggregateExtendedStats([zeroDealInDay, zeroWinDay, normalDay]);
+    // avgPointEfficiency = (2000*10 + 0*10 + 1500*20) / 40 = 1250
+    expect(res.avgPointEfficiency).toBeCloseTo(1250);
+    // dealInPointLoss = (0*10 + 1600*10 + 600*20) / 40 = 700
+    expect(res.dealInPointLoss).toBeCloseTo(700);
+    // netPointEfficiency = (2000*10 + (-1600)*10 + 900*20) / 40 = 550
+    expect(res.netPointEfficiency).toBeCloseTo(550);
+  });
 });
 
 describe('diffNullable', () => {
