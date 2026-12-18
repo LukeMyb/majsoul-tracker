@@ -7,6 +7,8 @@ export {
   getLevelPtSpec,
   getModeDefinition,
   getModesForGameType,
+  getNextLevel,
+  getPrevLevel,
   isGameType,
   isValidModeId,
   MODE_DEFINITIONS,

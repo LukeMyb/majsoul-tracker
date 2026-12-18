@@ -169,3 +169,82 @@ export function getLevelPtSpec(level: number | null | undefined): LevelPtSpec | 
   }
   return null;
 }
+
+const MAX_KONTEN_SUB = 20;
+
+/**
+ * 雀魂の段位IDから昇段先の段位IDを返す（プレフィックス 10000/20000 を維持）。
+ * 最上位段位や不正IDの場合は null を返す。
+ */
+export function getNextLevel(level: number | null | undefined): number | null {
+  if (typeof level !== 'number' || !Number.isInteger(level) || level <= 0) {
+    return null;
+  }
+  const modePrefix = Math.floor(level / 1000) * 1000;
+  const key = level % 1000;
+  const tier = Math.floor(key / 100);
+  const sub = key % 100;
+
+  if (tier >= 1 && tier <= 5) {
+    if (sub === 1 || sub === 2) {
+      return modePrefix + tier * 100 + (sub + 1);
+    }
+    if (sub === 3) {
+      if (tier < 5) {
+        return modePrefix + (tier + 1) * 100 + 1;
+      }
+      return modePrefix + 701;
+    }
+    return null;
+  }
+
+  if (tier === 6) {
+    const nextSub = sub <= 1 ? 2 : sub + 1;
+    return nextSub <= MAX_KONTEN_SUB ? modePrefix + 700 + nextSub : null;
+  }
+
+  if (tier === 7 && sub >= 1 && sub < MAX_KONTEN_SUB) {
+    return modePrefix + 700 + (sub + 1);
+  }
+
+  return null;
+}
+
+/**
+ * 雀魂の段位IDから降段先の段位IDを返す（プレフィックス 10000/20000 を維持）。
+ * 降段が発生しない段位（初心1〜3・雀士1）や不正IDの場合は null を返す。
+ */
+export function getPrevLevel(level: number | null | undefined): number | null {
+  if (typeof level !== 'number' || !Number.isInteger(level) || level <= 0) {
+    return null;
+  }
+  const modePrefix = Math.floor(level / 1000) * 1000;
+  const key = level % 1000;
+  const tier = Math.floor(key / 100);
+  const sub = key % 100;
+
+  // 初心1〜3・雀士1 は降段なし
+  if (tier === 1 || (tier === 2 && sub === 1)) {
+    return null;
+  }
+
+  if (tier >= 2 && tier <= 5) {
+    if (sub === 2 || sub === 3) {
+      return modePrefix + tier * 100 + (sub - 1);
+    }
+    if (sub === 1) {
+      return modePrefix + (tier - 1) * 100 + 3;
+    }
+    return null;
+  }
+
+  if (tier === 6 || (tier === 7 && sub === 1)) {
+    return modePrefix + 503;
+  }
+
+  if (tier === 7 && sub >= 2) {
+    return modePrefix + 700 + (sub - 1);
+  }
+
+  return null;
+}

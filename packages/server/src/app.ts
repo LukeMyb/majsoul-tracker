@@ -19,6 +19,8 @@ import {
   formatLevelLabel,
   getLevelPtSpec,
   getModeDefinition,
+  getNextLevel,
+  getPrevLevel,
   isGameType,
   isValidModeId,
   MODE_IDS_BY_GAME_TYPE,
@@ -373,15 +375,67 @@ function getBucketKey(dateJst: string, granularity: TrendGranularity): string {
 const RANK_PT_EPSILON = 1e-6;
 
 interface ResolvedMatchRankPt {
+  readonly beforeLevel: number;
   readonly level: number;
   readonly beforePt: number;
   readonly afterPt: number;
   readonly maxPt: number;
   readonly stackedBasePt: number;
+  readonly effectiveDelta: number;
 }
 
 function clampPt(value: number, maxPt: number): number {
   return Math.max(0, Math.min(maxPt, value));
+}
+
+function applyPostMatchRankTransition(params: {
+  readonly beforeLevel: number;
+  readonly rawAfterPt: number;
+  readonly allowPromotion: boolean;
+  readonly allowDemotion: boolean;
+}): {
+  readonly level: number;
+  readonly afterPt: number;
+  readonly maxPt: number;
+  readonly stackedBasePt: number;
+} | null {
+  const spec = getLevelPtSpec(params.beforeLevel);
+  if (!spec) {
+    return null;
+  }
+
+  if (params.allowPromotion && params.rawAfterPt >= spec.maxPt - RANK_PT_EPSILON) {
+    const nextLevel = getNextLevel(params.beforeLevel);
+    const nextSpec = getLevelPtSpec(nextLevel);
+    if (nextLevel !== null && nextSpec) {
+      return {
+        level: nextLevel,
+        afterPt: nextSpec.initPt,
+        maxPt: nextSpec.maxPt,
+        stackedBasePt: nextSpec.stackedBasePt,
+      };
+    }
+  }
+
+  if (params.allowDemotion && params.rawAfterPt < -RANK_PT_EPSILON) {
+    const prevLevel = getPrevLevel(params.beforeLevel);
+    const prevSpec = getLevelPtSpec(prevLevel);
+    if (prevLevel !== null && prevSpec) {
+      return {
+        level: prevLevel,
+        afterPt: prevSpec.initPt,
+        maxPt: prevSpec.maxPt,
+        stackedBasePt: prevSpec.stackedBasePt,
+      };
+    }
+  }
+
+  return {
+    level: params.beforeLevel,
+    afterPt: clampPt(params.rawAfterPt, spec.maxPt),
+    maxPt: spec.maxPt,
+    stackedBasePt: spec.stackedBasePt,
+  };
 }
 
 /**
@@ -452,6 +506,11 @@ function resolveRankPtTimeline(
       idx += 1;
     }
     const runEnd = idx - 1;
+    let nextLevelIdx = runEnd + 1;
+    while (nextLevelIdx < n && levels[nextLevelIdx] === null) {
+      nextLevelIdx += 1;
+    }
+    const nextRunLevel = nextLevelIdx < n ? levels[nextLevelIdx]! : null;
     const hasPrevTransition = prevNonNullLevel !== null && prevNonNullLevel !== level;
     prevNonNullLevel = level;
 
@@ -559,12 +618,30 @@ function resolveRankPtTimeline(
       const b = beforePts[k];
       const a = afterPts[k];
       if (b !== null && a !== null) {
+        const rawAfterPt = b + timelineMatches[k]!.gradingScore;
+        const effectiveDelta = a - b;
+        const isRunEnd = k === runEnd;
+        const isAnchored = anchors.has(k);
+        const allowPromotion =
+          (isRunEnd && (nextRunLevel === null || nextRunLevel > level || isAnchored)) ||
+          (!isRunEnd && isAnchored);
+        const allowDemotion =
+          (isRunEnd && (nextRunLevel === null || nextRunLevel < level || isAnchored)) ||
+          (!isRunEnd && isAnchored);
+        const post = applyPostMatchRankTransition({
+          beforeLevel: level,
+          rawAfterPt,
+          allowPromotion,
+          allowDemotion,
+        });
         result.set(timelineMatches[k]!.uuid, {
-          level,
+          beforeLevel: level,
+          level: post?.level ?? level,
           beforePt: b,
-          afterPt: a,
-          maxPt,
-          stackedBasePt,
+          afterPt: post?.afterPt ?? a,
+          maxPt: post?.maxPt ?? maxPt,
+          stackedBasePt: post?.stackedBasePt ?? stackedBasePt,
+          effectiveDelta,
         });
       }
     }
@@ -578,6 +655,7 @@ function buildMatchSeries(
   playerId: number,
   timelineMatches: readonly MatchRecord[] = ascMatches,
   timelineDailyStats: readonly DailyStatsRecord[] = [],
+  precomputedRankPtByUuid?: ReadonlyMap<string, ResolvedMatchRankPt>,
 ): MatchSeriesPoint[] {
   const points: MatchSeriesPoint[] = [];
   let rankSum20 = 0;
@@ -586,7 +664,8 @@ function buildMatchSeries(
   let cumulativeGradingScore = 0;
   let adjustedCumulative = 0;
 
-  const rankPtByUuid = resolveRankPtTimeline(timelineMatches, playerId, timelineDailyStats);
+  const rankPtByUuid =
+    precomputedRankPtByUuid ?? resolveRankPtTimeline(timelineMatches, playerId, timelineDailyStats);
 
   for (let i = 0; i < ascMatches.length; i += 1) {
     const m = ascMatches[i]!;
@@ -607,8 +686,7 @@ function buildMatchSeries(
     let rankProgressPt: number | null = null;
 
     if (rankPt) {
-      const effectiveDelta = rankPt.afterPt - rankPt.beforePt;
-      adjustedCumulative += effectiveDelta;
+      adjustedCumulative += rankPt.effectiveDelta;
       levelPt = Math.round(rankPt.afterPt);
       levelMaxPt = rankPt.maxPt;
       rankProgressPt = rankPt.stackedBasePt + levelPt;
@@ -646,13 +724,22 @@ function extractRankEvents(params: {
   readonly timelineMatches: readonly MatchRecord[];
   readonly filteredMatches: readonly MatchRecord[];
   readonly playerId: number;
+  readonly rankPtByUuid?: ReadonlyMap<string, ResolvedMatchRankPt>;
   readonly fromDate?: string;
   readonly toDate?: string;
   readonly isCountRange: boolean;
   readonly hasSkip: boolean;
 }): MatchRankEvent[] {
-  const { timelineMatches, filteredMatches, playerId, fromDate, toDate, isCountRange, hasSkip } =
-    params;
+  const {
+    timelineMatches,
+    filteredMatches,
+    playerId,
+    rankPtByUuid,
+    fromDate,
+    toDate,
+    isCountRange,
+    hasSkip,
+  } = params;
   if (filteredMatches.length === 0 || timelineMatches.length === 0) {
     return [];
   }
@@ -661,38 +748,50 @@ function extractRankEvents(params: {
   const lastVisible = filteredMatches[filteredMatches.length - 1]!;
   const filteredUuidSet = new Set(filteredMatches.map((m) => m.uuid));
 
+  const pushIfInRange = (m: MatchRecord, fromLevel: number, toLevel: number): void => {
+    const inLowerBound = isCountRange
+      ? m.startTime >= firstVisible.startTime
+      : fromDate !== undefined
+        ? m.dateJst >= fromDate
+        : m.startTime >= firstVisible.startTime;
+    const inUpperBound = isCountRange
+      ? !hasSkip || m.startTime <= lastVisible.startTime
+      : toDate === undefined || m.dateJst <= toDate;
+
+    if (inLowerBound && inUpperBound) {
+      events.push({
+        dateJst: m.dateJst,
+        startTime: m.startTime,
+        matchUuid: m.uuid,
+        modeId: m.modeId,
+        fromLevel,
+        toLevel,
+        isPromotion: toLevel > fromLevel,
+        inFilteredMatches: filteredUuidSet.has(m.uuid),
+      });
+    }
+  };
+
   const events: MatchRankEvent[] = [];
-  let prevLevel: number | null = null;
+  let prevAfterLevel: number | null = null;
 
   for (const m of timelineMatches) {
-    const level = extractPlayerLevel(m.rawJson, playerId);
-    if (level === null) {
+    const resolved = rankPtByUuid?.get(m.uuid);
+    const beforeLevel = resolved?.beforeLevel ?? extractPlayerLevel(m.rawJson, playerId);
+    const afterLevel = resolved?.level ?? beforeLevel;
+    if (beforeLevel === null && afterLevel === null) {
       continue;
     }
-    if (prevLevel !== null && level !== prevLevel) {
-      const inLowerBound = isCountRange
-        ? m.startTime >= firstVisible.startTime
-        : fromDate !== undefined
-          ? m.dateJst >= fromDate
-          : m.startTime >= firstVisible.startTime;
-      const inUpperBound = isCountRange
-        ? !hasSkip || m.startTime <= lastVisible.startTime
-        : toDate === undefined || m.dateJst <= toDate;
 
-      if (inLowerBound && inUpperBound) {
-        events.push({
-          dateJst: m.dateJst,
-          startTime: m.startTime,
-          matchUuid: m.uuid,
-          modeId: m.modeId,
-          fromLevel: prevLevel,
-          toLevel: level,
-          isPromotion: level > prevLevel,
-          inFilteredMatches: filteredUuidSet.has(m.uuid),
-        });
-      }
+    if (prevAfterLevel !== null && beforeLevel !== null && beforeLevel !== prevAfterLevel) {
+      pushIfInRange(m, prevAfterLevel, beforeLevel);
     }
-    prevLevel = level;
+
+    if (beforeLevel !== null && afterLevel !== null && afterLevel !== beforeLevel) {
+      pushIfInRange(m, beforeLevel, afterLevel);
+    }
+
+    prevAfterLevel = afterLevel ?? beforeLevel;
   }
 
   return events;
@@ -804,10 +903,11 @@ function resolveCurrentRankStatus(
       let curLevel = anchor.levelId;
       let curPt = anchor.scoreBeforeMatch;
 
+      const tailLevels = tailMatches.map((m) => extractPlayerLevel(m.rawJson, playerId));
       for (let i = anchorIdx; i < tailMatches.length; i += 1) {
         const m = tailMatches[i]!;
         if (i > anchorIdx) {
-          const matchLevel = extractPlayerLevel(m.rawJson, playerId);
+          const matchLevel = tailLevels[i] ?? null;
           if (matchLevel !== null && matchLevel !== curLevel) {
             curLevel = matchLevel;
             const nextSpec = getLevelPtSpec(curLevel);
@@ -815,10 +915,27 @@ function resolveCurrentRankStatus(
           }
         }
 
-        const spec = getLevelPtSpec(curLevel);
-        curPt += m.gradingScore;
-        if (spec) {
-          curPt = Math.max(0, Math.min(spec.maxPt, curPt));
+        let nextMatchLevel: number | null = null;
+        for (let j = i + 1; j < tailMatches.length; j += 1) {
+          const lv = tailLevels[j] ?? null;
+          if (lv !== null) {
+            nextMatchLevel = lv;
+            break;
+          }
+        }
+
+        const rawPt = curPt + m.gradingScore;
+        const post = applyPostMatchRankTransition({
+          beforeLevel: curLevel,
+          rawAfterPt: rawPt,
+          allowPromotion: nextMatchLevel === null || nextMatchLevel > curLevel,
+          allowDemotion: nextMatchLevel === null || nextMatchLevel < curLevel,
+        });
+        if (post) {
+          curLevel = post.level;
+          curPt = post.afterPt;
+        } else {
+          curPt = rawPt;
         }
       }
 
@@ -859,6 +976,19 @@ function resolveCurrentRankStatus(
       const matchLevel = extractPlayerLevel(latestMatch.rawJson, playerId);
       if (matchLevel !== null && levelId === null) {
         levelId = matchLevel;
+      }
+    }
+
+    if (levelId !== null && currentPtRaw !== null) {
+      const post = applyPostMatchRankTransition({
+        beforeLevel: levelId,
+        rawAfterPt: currentPtRaw,
+        allowPromotion: true,
+        allowDemotion: true,
+      });
+      if (post) {
+        levelId = post.level;
+        currentPtRaw = post.afterPt;
       }
     }
   }
@@ -1882,10 +2012,12 @@ export function createApp(deps: ServerDependencies): Hono {
 
     const isCountRange = recent.value !== undefined || skip.value !== undefined;
     const hasSkip = (skip.value ?? 0) > 0;
+    const rankPtByUuid = resolveRankPtTimeline(timelineMatches, pid.value, timelineDailyStats);
     const rankEvents = extractRankEvents({
       timelineMatches,
       filteredMatches: resolved.ascMatches,
       playerId: pid.value,
+      rankPtByUuid,
       fromDate: from.value,
       toDate: to.value,
       isCountRange,
@@ -1906,6 +2038,7 @@ export function createApp(deps: ServerDependencies): Hono {
         pid.value,
         timelineMatches,
         timelineDailyStats,
+        rankPtByUuid,
       ),
       rankEvents,
     };

@@ -913,11 +913,12 @@ describe('server REST API', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as MatchesResponse;
     expect(body.series.map((p) => p.uuid)).toEqual(['mf-1', 'mf-2', 'mf-3', 'mf-4', 'mf-5', 'mf-6']);
-    // mf-3 は 2800 張り付きにならず 2700、mf-4 の実際の昇段戦でのみ 2800 になり、mf-6 はアンカー補正で 1500
-    expect(body.series.map((p) => p.levelPt)).toEqual([1500, 1500, 2700, 2800, 1800, 1500]);
+    // mf-3 は 2800 張り付きにならず 2700、mf-4 の昇段戦は即座に雀豪2の初期pt (1600) へ遷移し、mf-6 はアンカー補正で 1500
+    expect(body.series.map((p) => p.level)).toEqual([20401, 20401, 20401, 20402, 20402, 20402]);
+    expect(body.series.map((p) => p.levelPt)).toEqual([1500, 1500, 2700, 1600, 1800, 1500]);
 
-    // 除外された金東で起きた降段 (20401 -> 20303) と、玉東復帰時の再昇段 (20303 -> 20401)、
-    // および玉南での昇段 (20401 -> 20402) がすべて rankEvents に含まれること
+    // 除外された金東で起きた降段 (20401 -> 20303) と再昇段 (20303 -> 20401)、
+    // および玉南の昇段戦 mf-4 での昇段 (20401 -> 20402) がすべて rankEvents に含まれること
     expect(body.rankEvents).toEqual([
       {
         dateJst: '2025-01-03',
@@ -930,19 +931,19 @@ describe('server REST API', () => {
         inFilteredMatches: false,
       },
       {
-        dateJst: '2025-02-01',
-        startTime: 1738368000,
-        matchUuid: 'mf-2',
-        modeId: 23,
+        dateJst: '2025-01-03',
+        startTime: 1735862400,
+        matchUuid: 'mf-gold-repromote',
+        modeId: 21,
         fromLevel: 20303,
         toLevel: 20401,
         isPromotion: true,
-        inFilteredMatches: true,
+        inFilteredMatches: false,
       },
       {
-        dateJst: '2025-02-11',
-        startTime: 1739232000,
-        matchUuid: 'mf-5',
+        dateJst: '2025-02-10',
+        startTime: 1739149200,
+        matchUuid: 'mf-4',
         modeId: 24,
         fromLevel: 20401,
         toLevel: 20402,
@@ -951,20 +952,203 @@ describe('server REST API', () => {
       },
     ]);
 
-    // 最終表示対局の後に除外卓で降段した期間（to=2025-01-15）でも降段イベントが返ること
+    // 最終表示対局の後に除外卓で降段・再昇段した期間（to=2025-01-15）でも両イベントが返ること
     const resGapEnd = await app.request(
       '/api/matches?gameType=pl3&modes=23,24&from=2025-01-01&to=2025-01-15',
     );
     expect(resGapEnd.status).toBe(200);
     const bodyGapEnd = (await resGapEnd.json()) as MatchesResponse;
     expect(bodyGapEnd.series.map((p) => p.uuid)).toEqual(['mf-1']);
-    expect(bodyGapEnd.rankEvents).toHaveLength(1);
+    expect(bodyGapEnd.rankEvents).toHaveLength(2);
     expect(bodyGapEnd.rankEvents?.[0]).toMatchObject({
       dateJst: '2025-01-03',
       fromLevel: 20401,
       toLevel: 20303,
       isPromotion: false,
       inFilteredMatches: false,
+    });
+    expect(bodyGapEnd.rankEvents?.[1]).toMatchObject({
+      dateJst: '2025-01-03',
+      fromLevel: 20303,
+      toLevel: 20401,
+      isPromotion: true,
+      inFilteredMatches: false,
+    });
+  });
+
+  it('GET /api/matches and GET /api/config transition immediately to next/prev rank initPt on promotion and demotion matches', async () => {
+    const app = makeApp();
+
+    // 四麻: 雀傑1 (10301, max=1200) -> 昇段戦 (+107: 1098+107=1205 >= 1200 -> 雀傑2 700/1400) -> 次戦 (-30 -> 670/1400)
+    repo.upsertMatches([
+      {
+        uuid: 'pl4-pre',
+        gameType: 'pl4',
+        startTime: 1797500000,
+        endTime: 1797501000,
+        dateJst: '2026-12-17',
+        modeId: 9,
+        rank: 1,
+        score: 48000,
+        gradingScore: 138,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 10301 }] }),
+      },
+      {
+        uuid: 'pl4-promo',
+        gameType: 'pl4',
+        startTime: 1797502000,
+        endTime: 1797503000,
+        dateJst: '2026-12-17',
+        modeId: 9,
+        rank: 1,
+        score: 44000,
+        gradingScore: 107,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 10301 }] }),
+      },
+    ]);
+    repo.upsertDailyStats({
+      gameType: 'pl4',
+      dateJst: '2026-12-17',
+      modeId: 9,
+      matchCount: 2,
+      roundCount: 16,
+      statsJson: JSON.stringify({
+        count: 2,
+        rank_rates: [1, 0, 0, 0],
+        rank_avg_score: [46000, null, null, null],
+        avg_rank: 1,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 10301, score: 1098, delta: 107 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 16 }),
+      updatedAt: '2026-12-17T23:59:00.000Z',
+    });
+
+    // 1) 昇格戦の直後（次戦がまだ無い時点）でも 1098/1200 -> 700/1400 になり、currentRanks も雀傑2 700/1400
+    const resRightAfterPromo = await app.request('/api/matches?gameType=pl4&from=2026-12-17');
+    expect(resRightAfterPromo.status).toBe(200);
+    const bodyRightAfterPromo = (await resRightAfterPromo.json()) as MatchesResponse;
+    expect(bodyRightAfterPromo.series.map((p) => ({
+      level: p.level,
+      levelPt: p.levelPt,
+      levelMaxPt: p.levelMaxPt,
+      rankProgressPt: p.rankProgressPt,
+    }))).toEqual([
+      { level: 10301, levelPt: 1098, levelMaxPt: 1200, rankProgressPt: 3798 },
+      { level: 10302, levelPt: 700, levelMaxPt: 1400, rankProgressPt: 4600 },
+    ]);
+    // 調整後累積pt は昇段戦での実増分 (+138 と +102 = +240) を維持し、700-1098 のようなマイナス飛びを起こさないこと
+    expect(bodyRightAfterPromo.series[1]?.adjustedCumulativeGradingScore).toBe(138 + 102);
+    expect(bodyRightAfterPromo.rankEvents).toEqual([
+      {
+        dateJst: '2026-12-17',
+        startTime: 1797502000,
+        matchUuid: 'pl4-promo',
+        modeId: 9,
+        fromLevel: 10301,
+        toLevel: 10302,
+        isPromotion: true,
+        inFilteredMatches: true,
+      },
+    ]);
+
+    const cfgRightAfterPromo = (await (await app.request('/api/config')).json()) as ConfigResponse;
+    expect(cfgRightAfterPromo.currentRanks.pl4).toMatchObject({
+      level: 10302,
+      levelLabel: '雀傑2',
+      currentPt: 700,
+      maxPt: 1400,
+      remainingPt: 700,
+    });
+
+    // 2) 次戦 (-30) 追加後: 1098/1200 -> 700/1400 -> 670/1400（昇段イベントは昇格戦 pl4-promo に留まり重複しない）
+    repo.upsertMatches([
+      {
+        uuid: 'pl4-after',
+        gameType: 'pl4',
+        startTime: 1797600000,
+        endTime: 1797601000,
+        dateJst: '2026-12-19',
+        modeId: 9,
+        rank: 3,
+        score: 21000,
+        gradingScore: -30,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 10302 }] }),
+      },
+    ]);
+    repo.upsertDailyStats({
+      gameType: 'pl4',
+      dateJst: '2026-12-19',
+      modeId: 9,
+      matchCount: 1,
+      roundCount: 8,
+      statsJson: JSON.stringify({
+        count: 1,
+        rank_rates: [0, 0, 1, 0],
+        rank_avg_score: [null, null, 21000, null],
+        avg_rank: 3,
+        negative_rate: 0,
+        id: 106886568,
+        level: { id: 10302, score: 700, delta: -30 },
+      }),
+      extendedStatsJson: JSON.stringify({ count: 8 }),
+      updatedAt: '2026-12-19T12:00:00.000Z',
+    });
+
+    const resAfterNext = await app.request('/api/matches?gameType=pl4&from=2026-12-17');
+    const bodyAfterNext = (await resAfterNext.json()) as MatchesResponse;
+    expect(bodyAfterNext.series.map((p) => ({
+      level: p.level,
+      levelPt: p.levelPt,
+      levelMaxPt: p.levelMaxPt,
+      rankProgressPt: p.rankProgressPt,
+    }))).toEqual([
+      { level: 10301, levelPt: 1098, levelMaxPt: 1200, rankProgressPt: 3798 },
+      { level: 10302, levelPt: 700, levelMaxPt: 1400, rankProgressPt: 4600 },
+      { level: 10302, levelPt: 670, levelMaxPt: 1400, rankProgressPt: 4570 },
+    ]);
+    expect(bodyAfterNext.rankEvents).toHaveLength(1);
+    expect(bodyAfterNext.rankEvents?.[0]?.matchUuid).toBe('pl4-promo');
+
+    // 3) 降段戦 (670 - 700 = -30 < 0 -> 雀傑1 600/1200 へ即遷移)
+    repo.upsertMatches([
+      {
+        uuid: 'pl4-demote',
+        gameType: 'pl4',
+        startTime: 1797610000,
+        endTime: 1797611000,
+        dateJst: '2026-12-19',
+        modeId: 9,
+        rank: 4,
+        score: -5000,
+        gradingScore: -700,
+        rawJson: JSON.stringify({ players: [{ accountId: 106886568, level: 10302 }] }),
+      },
+    ]);
+
+    const resAfterDemote = await app.request('/api/matches?gameType=pl4&from=2026-12-17');
+    const bodyAfterDemote = (await resAfterDemote.json()) as MatchesResponse;
+    expect(bodyAfterDemote.series[3]).toMatchObject({
+      uuid: 'pl4-demote',
+      level: 10301,
+      levelPt: 600,
+      levelMaxPt: 1200,
+      rankProgressPt: 3300,
+    });
+    expect(bodyAfterDemote.rankEvents?.[1]).toMatchObject({
+      matchUuid: 'pl4-demote',
+      fromLevel: 10302,
+      toLevel: 10301,
+      isPromotion: false,
+    });
+
+    const cfgAfterDemote = (await (await app.request('/api/config')).json()) as ConfigResponse;
+    expect(cfgAfterDemote.currentRanks.pl4).toMatchObject({
+      level: 10301,
+      levelLabel: '雀傑1',
+      currentPt: 600,
+      maxPt: 1200,
     });
   });
 
