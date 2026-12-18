@@ -140,6 +140,7 @@ export function GlobalFilters({
                 <div className="no-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto sm:flex-wrap sm:overflow-visible">
                   {[
                     { label: '全期間', f: '', t: '' },
+                    { label: '今日', f: today, t: today },
                     { label: '直近7日', f: daysAgoJst(6), t: today },
                     { label: '直近30日', f: daysAgoJst(29), t: today },
                     { label: '直近90日', f: daysAgoJst(89), t: today },
