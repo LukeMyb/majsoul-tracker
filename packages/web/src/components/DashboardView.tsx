@@ -19,6 +19,7 @@ import {
   formatTopPercent,
   GAME_TYPE_META,
   getModeDefinition,
+  todayJst,
 } from '@majsoul-tracker/shared';
 import type {
   CurrentRankStatus,
@@ -35,6 +36,7 @@ import {
   formatDecimal,
   formatInteger,
   formatJstDateTime,
+  formatMatchSeriesDateLabel,
   formatPercent,
   formatSignedDecimal,
   formatSignedInteger,
@@ -802,8 +804,9 @@ export function DashboardView({
             const levelColor = getLevelColor(point.level);
             const rankEventsAtIdx = rankEventsByIdx.get(idx);
 
+            const dateLabel = formatMatchSeriesDateLabel(point.dateJst, point.startTime, todayJst());
             const lines = [
-              `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
+              `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${dateLabel})</div>`,
             ];
 
             if (levelLabel) {
@@ -974,8 +977,9 @@ export function DashboardView({
 
           const rankColor = getRankPointBorderColor(point.rank, meta.playerCount);
           const maVal = maData[idx];
+          const dateLabel = formatMatchSeriesDateLabel(point.dateJst, point.startTime, todayJst());
           const lines = [
-            `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
+            `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${dateLabel})</div>`,
             `<div><span style="display:inline-block;width:8px;height:8px;border-radius:9999px;border:2px solid ${rankColor};background:#161b22;margin-right:6px;vertical-align:middle;"></span>対局順位: <strong style="color:${rankColor};">${point.rank}位</strong></div>`,
           ];
           if (maVal !== null && maVal !== undefined) {

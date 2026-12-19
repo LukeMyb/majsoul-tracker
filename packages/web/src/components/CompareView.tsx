@@ -22,6 +22,7 @@ import { fetchCompare, fetchMatches } from '../lib/api.js';
 import {
   formatDecimal,
   formatInteger,
+  formatMatchSeriesDateLabel,
   formatPercent,
   formatSignedDecimal,
   formatSignedInteger,
@@ -515,8 +516,9 @@ export function CompareView({
           const levelLabel = formatLevelLabel(point.level);
           const levelColor = getLevelColor(point.level);
           const deltaStr = formatSignedInteger(point.gradingScore);
+          const dateLabel = formatMatchSeriesDateLabel(point.dateJst, point.startTime, todayJst());
           const lines = [
-            `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${point.dateJst})</div>`,
+            `<div style="font-weight:600;margin-bottom:4px;">#${point.index} (${dateLabel})</div>`,
           ];
           if (hasRankProgress && levelLabel) {
             const inRankStr =

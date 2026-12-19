@@ -44,6 +44,25 @@ export function formatJstDateTime(unixSec: number): string {
   return `${y}-${m}-${d} ${hh}:${mm}`;
 }
 
+export function formatJstTime(unixSec: number): string {
+  const ms = unixSec < 1e12 ? unixSec * 1000 : unixSec;
+  const jst = new Date(ms + 9 * 60 * 60 * 1000);
+  const hh = String(jst.getUTCHours()).padStart(2, '0');
+  const mm = String(jst.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function formatMatchSeriesDateLabel(
+  dateJst: string,
+  startTime: number,
+  todayDateJst: string,
+): string {
+  if (dateJst === todayDateJst && Number.isFinite(startTime) && startTime > 0) {
+    return `${dateJst} ${formatJstTime(startTime)}`;
+  }
+  return dateJst;
+}
+
 export function formatIsoToJst(iso: string | null | undefined): string {
   if (!iso) return '未実行';
   const ts = Date.parse(iso);
