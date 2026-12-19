@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { EChartsCoreOption } from 'echarts';
-import { GAME_TYPE_META } from '@majsoul-tracker/shared';
+import {
+  evaluateAvgRankSignificance,
+  evaluateEfficiencySignificance,
+  evaluateRateSignificance,
+  GAME_TYPE_META,
+} from '@majsoul-tracker/shared';
 import type {
   ActivityBucket,
   GameType,
   Milestone,
   ModeId,
+  SignificanceEvaluation,
+  SignificanceLevel,
   TrendGranularity,
   TrendsResponse,
 } from '@majsoul-tracker/shared';
@@ -43,9 +50,8 @@ const CONDITION_METRIC_OPTIONS: readonly { readonly id: ConditionMetric; readonl
     { id: 'avgRank', label: '平均順位' },
   ];
 
-const LOW_SAMPLE_THRESHOLD = 5;
+const LOW_SAMPLE_THRESHOLD = 10;
 const LOW_ROUND_THRESHOLD = 30;
-const RATE_DIFF_DEADBAND = 0.005;
 
 interface TrendsViewProps {
   readonly playerId: number | null;
@@ -92,63 +98,94 @@ function formatRankBreakdown(rankCounts: readonly number[]): string {
   return rankCounts.map((c, idx) => `${idx + 1}着:${c}`).join(' / ');
 }
 
-function getEfficiencyDeadband(playerCount: number): number {
-  return playerCount === 3 ? 60 : 40;
+function getSignificanceLabel(level: SignificanceLevel): string {
+  switch (level) {
+    case 'significant':
+      return '有意差あり (p<0.05)';
+    case 'trend':
+      return 'やや傾向あり';
+    case 'noise':
+      return '誤差範囲';
+    case 'insufficient':
+      return 'サンプル少';
+  }
 }
 
-function getDeltaTone(
-  value: number | null,
-  baseline: number | null,
-  direction: 1 | -1,
-  deadband: number,
-): 'good' | 'bad' | 'neutral' {
-  if (value === null || baseline === null) return 'neutral';
-  const signed = direction * (value - baseline);
-  if (signed >= deadband) return 'good';
-  if (signed <= -deadband) return 'bad';
-  return 'neutral';
+function getSignificanceShortLabel(level: SignificanceLevel): string {
+  switch (level) {
+    case 'significant':
+      return '有意差あり';
+    case 'trend':
+      return 'やや傾向';
+    case 'noise':
+      return '誤差範囲';
+    case 'insufficient':
+      return 'サンプル少';
+  }
 }
 
-function getToneTextClass(tone: 'good' | 'bad' | 'neutral'): string {
-  if (tone === 'good') return 'text-emerald-300';
-  if (tone === 'bad') return 'text-rose-300';
-  return 'text-slate-200';
+function getSigTextClass(sig: SignificanceEvaluation | null): string {
+  if (!sig || sig.tone === 'neutral') return 'text-slate-200';
+  if (sig.tone === 'good') {
+    return sig.level === 'significant' ? 'text-emerald-300' : 'text-emerald-300/80';
+  }
+  return sig.level === 'significant' ? 'text-rose-300' : 'text-rose-300/80';
 }
 
-function getToneSubTextClass(tone: 'good' | 'bad' | 'neutral'): string {
-  if (tone === 'good') return 'text-emerald-400';
-  if (tone === 'bad') return 'text-rose-400';
-  return 'text-slate-400';
+function getSigSubTextClass(sig: SignificanceEvaluation | null): string {
+  if (!sig || sig.tone === 'neutral') return 'text-slate-400';
+  if (sig.tone === 'good') {
+    return sig.level === 'significant' ? 'text-emerald-400' : 'text-emerald-400/80';
+  }
+  return sig.level === 'significant' ? 'text-rose-400' : 'text-rose-400/80';
 }
 
-function getToneHex(tone: 'good' | 'bad' | 'neutral'): string {
-  if (tone === 'good') return '#34d399';
-  if (tone === 'bad') return '#fb7185';
-  return '#94a3b8';
+function getSigHex(sig: SignificanceEvaluation | null): string {
+  if (!sig || sig.tone === 'neutral') return '#94a3b8';
+  return sig.tone === 'good' ? '#34d399' : '#fb7185';
 }
 
-function formatDeltaSpanHtml(
+function formatSigSpanHtml(
+  sig: SignificanceEvaluation | null,
+  kind: 'percent' | 'integer' | 'decimal2',
+): string {
+  if (!sig) return '';
+  const formatted =
+    kind === 'percent'
+      ? formatSignedPercent(sig.diff, 1)
+      : kind === 'integer'
+        ? formatSignedInteger(sig.diff)
+        : `${sig.diff > 0 ? '+' : ''}${sig.diff.toFixed(2)}`;
+  const color = getSigHex(sig);
+  const tagColor =
+    sig.level === 'significant'
+      ? color
+      : sig.level === 'trend'
+        ? color
+        : sig.level === 'insufficient'
+          ? '#fbbf24'
+          : '#64748b';
+  const tag = getSignificanceShortLabel(sig.level);
+  return ` <span style="color:${color};font-size:11px">(${formatted})</span> <span style="color:${tagColor};font-size:10px">[${tag}]</span>`;
+}
+
+function formatPlainDeltaSpanHtml(
   value: number | null,
   baseline: number | null,
   kind: 'percent' | 'integer',
-  direction: 1 | -1 | 0,
-  deadband: number,
 ): string {
   if (value === null || baseline === null) return '';
   const diff = value - baseline;
   const formatted =
     kind === 'percent' ? formatSignedPercent(diff, 1) : formatSignedInteger(diff);
-  const color =
-    direction === 0
-      ? '#94a3b8'
-      : getToneHex(getDeltaTone(value, baseline, direction, deadband));
-  return ` <span style="color:${color};font-size:11px">(${formatted})</span>`;
+  return ` <span style="color:#94a3b8;font-size:11px">(${formatted})</span>`;
 }
 
 function isLowSampleBucket(bucket: ActivityBucket, requireRounds: boolean): boolean {
-  if (bucket.matchCount < LOW_SAMPLE_THRESHOLD) return true;
-  if (requireRounds && bucket.roundCount < LOW_ROUND_THRESHOLD) return true;
-  return false;
+  if (requireRounds) {
+    return bucket.roundCount < LOW_ROUND_THRESHOLD;
+  }
+  return bucket.matchCount < LOW_SAMPLE_THRESHOLD;
 }
 
 function resolveMilestoneBucketIndex(
@@ -163,7 +200,7 @@ function resolveMilestoneBucketIndex(
 function buildConditionTooltipHtml(
   b: ActivityBucket,
   overall: ActivityBucket | undefined,
-  playerCount: number,
+  gameType: GameType,
   requireRounds: boolean,
 ): string {
   if (b.matchCount === 0) {
@@ -178,7 +215,6 @@ function buildConditionTooltipHtml(
       : b.totalGradingScore < 0
         ? '#fb7185'
         : '#cbd5e1';
-  const effDeadband = getEfficiencyDeadband(playerCount);
   const roundSummary = b.roundCount > 0 ? ` / ${formatInteger(b.roundCount)}局` : '';
 
   const lines: string[] = [
@@ -187,54 +223,50 @@ function buildConditionTooltipHtml(
   ];
 
   if (b.roundCount > 0) {
-    const nonRiichiDelta = formatDeltaSpanHtml(
-      b.nonRiichiDealInRate,
-      overall?.nonRiichiDealInRate ?? null,
-      'percent',
-      -1,
-      RATE_DIFF_DEADBAND,
-    );
-    const effDelta = formatDeltaSpanHtml(
-      b.netPointEfficiency,
-      overall?.netPointEfficiency ?? null,
-      'integer',
-      1,
-      effDeadband,
-    );
-    const winDelta = formatDeltaSpanHtml(
-      b.winRate,
-      overall?.winRate ?? null,
-      'percent',
-      1,
-      RATE_DIFF_DEADBAND,
-    );
-    const dealInScoreDelta = formatDeltaSpanHtml(
+    const nonRiichiSig = evaluateRateSignificance({
+      actual: b.nonRiichiDealInRate,
+      actualN: b.roundCount,
+      reference: overall?.nonRiichiDealInRate ?? null,
+      referenceN: overall?.roundCount ?? 0,
+      mode: 'subset',
+      direction: -1,
+      minSampleN: LOW_ROUND_THRESHOLD,
+    });
+    const effSig = evaluateEfficiencySignificance({
+      gameType,
+      actual: b.netPointEfficiency,
+      actualRounds: b.roundCount,
+      reference: overall?.netPointEfficiency ?? null,
+      referenceRounds: overall?.roundCount ?? 0,
+      mode: 'subset',
+      minRounds: LOW_ROUND_THRESHOLD,
+    });
+    const winSig = evaluateRateSignificance({
+      actual: b.winRate,
+      actualN: b.roundCount,
+      reference: overall?.winRate ?? null,
+      referenceN: overall?.roundCount ?? 0,
+      mode: 'subset',
+      direction: 1,
+      minSampleN: LOW_ROUND_THRESHOLD,
+    });
+    const dealInScoreDelta = formatPlainDeltaSpanHtml(
       b.avgDealInScore,
       overall?.avgDealInScore ?? null,
       'integer',
-      -1,
-      playerCount === 3 ? 300 : 200,
     );
-    const riichiDelta = formatDeltaSpanHtml(
+    const riichiDelta = formatPlainDeltaSpanHtml(
       b.riichiRate,
       overall?.riichiRate ?? null,
       'percent',
-      0,
-      0,
     );
-    const callDelta = formatDeltaSpanHtml(
-      b.callRate,
-      overall?.callRate ?? null,
-      'percent',
-      0,
-      0,
-    );
+    const callDelta = formatPlainDeltaSpanHtml(b.callRate, overall?.callRate ?? null, 'percent');
 
     lines.push(
-      `<div>非立直放銃率: <b>${formatPercent(b.nonRiichiDealInRate, 1)}</b>${nonRiichiDelta}</div>`,
-      `<div>調整打点効率: <b>${formatSignedInteger(b.netPointEfficiency)}</b>${effDelta}</div>`,
+      `<div>非立直放銃率: <b>${formatPercent(b.nonRiichiDealInRate, 1)}</b>${formatSigSpanHtml(nonRiichiSig, 'percent')}</div>`,
+      `<div>調整打点効率: <b>${formatSignedInteger(b.netPointEfficiency)}</b>${formatSigSpanHtml(effSig, 'integer')}</div>`,
       `<div style="color:#94a3b8;font-size:11px;margin-bottom:2px">　打点効率 ${formatSignedInteger(b.avgPointEfficiency)} / 銃点損失 ${formatInteger(b.dealInPointLoss)}</div>`,
-      `<div>和了率 / 平均打点: <b>${formatPercent(b.winRate, 1)}</b>${winDelta} / <b>${formatInteger(b.avgWinScore)}</b></div>`,
+      `<div>和了率 / 平均打点: <b>${formatPercent(b.winRate, 1)}</b>${formatSigSpanHtml(winSig, 'percent')} / <b>${formatInteger(b.avgWinScore)}</b></div>`,
       `<div>平均放銃点: <b>${formatInteger(b.avgDealInScore)}</b>${dealInScoreDelta}</div>`,
       `<div>立直率 / 副露率: <b>${formatPercent(b.riichiRate, 1)}</b>${riichiDelta} / <b>${formatPercent(b.callRate, 1)}</b>${callDelta}</div>`,
     );
@@ -244,8 +276,28 @@ function buildConditionTooltipHtml(
     );
   }
 
+  const lastSig = evaluateRateSignificance({
+    actual: b.lastRate,
+    actualN: b.matchCount,
+    reference: overall?.lastRate ?? null,
+    referenceN: overall?.matchCount ?? 0,
+    mode: 'subset',
+    direction: -1,
+    minSampleN: LOW_SAMPLE_THRESHOLD,
+  });
+  const avgRankSig = evaluateAvgRankSignificance({
+    gameType,
+    actual: b.avgRank,
+    actualMatches: b.matchCount,
+    reference: overall?.avgRank ?? null,
+    referenceMatches: overall?.matchCount ?? 0,
+    mode: 'subset',
+    minMatches: LOW_SAMPLE_THRESHOLD,
+  });
+
   lines.push(
-    `<div style="border-top:1px solid #30363d;margin-top:5px;padding-top:4px">ラス率 / 平均順位: <b>${formatPercent(b.lastRate, 1)}</b> / <b>${formatDecimal(b.avgRank, 2)}</b></div>`,
+    `<div style="border-top:1px solid #30363d;margin-top:5px;padding-top:4px">ラス率: <b>${formatPercent(b.lastRate, 1)}</b>${formatSigSpanHtml(lastSig, 'percent')}</div>`,
+    `<div>平均順位: <b>${formatDecimal(b.avgRank, 2)}</b>${formatSigSpanHtml(avgRankSig, 'decimal2')}</div>`,
     `<div>合計pt: <b style="color:${ptColor}">${formatSignedInteger(b.totalGradingScore)} pt</b></div>`,
   );
 
@@ -255,6 +307,7 @@ function buildConditionTooltipHtml(
 function buildConditionChartOption(params: {
   readonly buckets: readonly ActivityBucket[];
   readonly overall?: ActivityBucket;
+  readonly gameType: GameType;
   readonly playerCount: number;
   readonly baseAvgRank: number;
   readonly barColor: string;
@@ -265,6 +318,7 @@ function buildConditionChartOption(params: {
   const {
     buckets,
     overall,
+    gameType,
     playerCount,
     baseAvgRank,
     barColor,
@@ -290,7 +344,7 @@ function buildConditionChartOption(params: {
       if (typeof idx !== 'number') return '';
       const b = buckets[idx];
       if (!b) return '';
-      return buildConditionTooltipHtml(b, overall, playerCount, requireRounds);
+      return buildConditionTooltipHtml(b, overall, gameType, requireRounds);
     },
   };
 
@@ -306,27 +360,48 @@ function buildConditionChartOption(params: {
     },
   };
 
+  const sharedLegend = {
+    top: 2,
+    left: 'center' as const,
+    textStyle: { color: '#94a3b8', fontSize: 11 },
+  };
+
+  const sharedGrid = {
+    left: 52,
+    right: 56,
+    top: 56,
+    bottom: showMatchCountInLabel ? 44 : 30,
+  };
+
   if (metric === 'dealInEfficiency') {
     const overallNonRiichi = overall?.nonRiichiDealInRate ?? null;
     const overallEfficiency = overall?.netPointEfficiency ?? null;
-    const effDeadband = getEfficiencyDeadband(playerCount);
+    const overallRounds = overall?.roundCount ?? 0;
 
     const efficiencyBars = buckets.map((b) => {
       if (b.netPointEfficiency === null) return null;
       const low = isLowSampleBucket(b, true);
-      const tone = getDeltaTone(b.netPointEfficiency, overallEfficiency, 1, effDeadband);
+      const effSig = evaluateEfficiencySignificance({
+        gameType,
+        actual: b.netPointEfficiency,
+        actualRounds: b.roundCount,
+        reference: overallEfficiency,
+        referenceRounds: overallRounds,
+        mode: 'subset',
+        minRounds: LOW_ROUND_THRESHOLD,
+      });
       const color =
-        tone === 'good'
-          ? low
-            ? 'rgba(16, 185, 129, 0.24)'
-            : 'rgba(16, 185, 129, 0.48)'
-          : tone === 'bad'
-            ? low
-              ? 'rgba(244, 63, 94, 0.24)'
-              : 'rgba(244, 63, 94, 0.48)'
+        effSig?.tone === 'good'
+          ? effSig.level === 'significant'
+            ? 'rgba(16, 185, 129, 0.52)'
+            : 'rgba(16, 185, 129, 0.34)'
+          : effSig?.tone === 'bad'
+            ? effSig.level === 'significant'
+              ? 'rgba(244, 63, 94, 0.52)'
+              : 'rgba(244, 63, 94, 0.34)'
             : low
-              ? 'rgba(148, 163, 184, 0.2)'
-              : 'rgba(148, 163, 184, 0.36)';
+              ? 'rgba(148, 163, 184, 0.18)'
+              : 'rgba(148, 163, 184, 0.34)';
       return {
         value: Math.round(b.netPointEfficiency),
         itemStyle: {
@@ -339,12 +414,25 @@ function buildConditionChartOption(params: {
     const nonRiichiLine = buckets.map((b) => {
       if (b.nonRiichiDealInRate === null) return null;
       const low = isLowSampleBucket(b, true);
+      const sig = evaluateRateSignificance({
+        actual: b.nonRiichiDealInRate,
+        actualN: b.roundCount,
+        reference: overallNonRiichi,
+        referenceN: overallRounds,
+        mode: 'subset',
+        direction: -1,
+        minSampleN: LOW_ROUND_THRESHOLD,
+      });
+      const pointColor =
+        sig?.tone === 'good' ? '#34d399' : sig?.tone === 'bad' ? '#fb7185' : '#cbd5e1';
       return {
         value: Number((b.nonRiichiDealInRate * 100).toFixed(2)),
-        symbolSize: low ? 5 : 8,
+        symbolSize: low ? 5 : sig?.level === 'significant' ? 10 : 7,
         itemStyle: {
-          color: '#fb7185',
-          opacity: low ? 0.5 : 1,
+          color: pointColor,
+          borderColor: '#0f172a',
+          borderWidth: sig?.level === 'significant' ? 1.5 : 0,
+          opacity: low ? 0.45 : 1,
         },
       };
     });
@@ -356,10 +444,14 @@ function buildConditionChartOption(params: {
             data: [
               {
                 yAxis: Number((overallNonRiichi * 100).toFixed(2)),
-                lineStyle: { color: '#fb7185', type: 'dashed' as const, opacity: 0.65 },
+                lineStyle: { color: '#fb7185', type: 'dashed' as const, opacity: 0.6 },
                 label: {
+                  position: 'insideStartTop' as const,
                   formatter: `平均 ${(overallNonRiichi * 100).toFixed(1)}%`,
                   color: '#fda4af',
+                  backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                  padding: [2, 5],
+                  borderRadius: 3,
                   fontSize: 10,
                 },
               },
@@ -370,23 +462,14 @@ function buildConditionChartOption(params: {
     return {
       backgroundColor: 'transparent',
       tooltip: baseTooltip,
-      legend: {
-        top: 0,
-        right: 12,
-        textStyle: { color: '#94a3b8', fontSize: 11 },
-      },
-      grid: {
-        left: 50,
-        right: 54,
-        top: 42,
-        bottom: showMatchCountInLabel ? 42 : 30,
-      },
+      legend: sharedLegend,
+      grid: sharedGrid,
       xAxis: baseXAxis,
       yAxis: [
         {
           type: 'value',
           name: '非立直放銃率',
-          nameGap: 14,
+          nameGap: 16,
           nameTextStyle: { color: '#fda4af', fontSize: 11 },
           min: 0,
           axisLabel: { color: '#94a3b8', fontSize: 11, formatter: '{value}%' },
@@ -395,7 +478,7 @@ function buildConditionChartOption(params: {
         {
           type: 'value',
           name: '調整打点効率',
-          nameGap: 14,
+          nameGap: 16,
           nameTextStyle: { color: '#94a3b8', fontSize: 11 },
           axisLabel: {
             color: '#94a3b8',
@@ -411,7 +494,8 @@ function buildConditionChartOption(params: {
           type: 'bar',
           yAxisIndex: 1,
           data: efficiencyBars,
-          barMaxWidth: 26,
+          itemStyle: { color: 'rgba(148, 163, 184, 0.45)' },
+          barMaxWidth: 32,
         },
         {
           name: '非立直放銃率',
@@ -439,7 +523,7 @@ function buildConditionChartOption(params: {
       return {
         value: Number((b.winRate * 100).toFixed(2)),
         symbolSize: low ? 5 : 8,
-        itemStyle: { color: '#34d399', opacity: low ? 0.5 : 1 },
+        itemStyle: { color: '#34d399', opacity: low ? 0.45 : 1 },
       };
     });
 
@@ -449,30 +533,21 @@ function buildConditionChartOption(params: {
       return {
         value: Number((b.nonRiichiDealInRate * 100).toFixed(2)),
         symbolSize: low ? 5 : 8,
-        itemStyle: { color: '#fb7185', opacity: low ? 0.5 : 1 },
+        itemStyle: { color: '#fb7185', opacity: low ? 0.45 : 1 },
       };
     });
 
     return {
       backgroundColor: 'transparent',
       tooltip: baseTooltip,
-      legend: {
-        top: 0,
-        right: 12,
-        textStyle: { color: '#94a3b8', fontSize: 11 },
-      },
-      grid: {
-        left: 48,
-        right: 46,
-        top: 42,
-        bottom: showMatchCountInLabel ? 42 : 30,
-      },
+      legend: sharedLegend,
+      grid: sharedGrid,
       xAxis: baseXAxis,
       yAxis: [
         {
           type: 'value',
           name: '率 (%)',
-          nameGap: 14,
+          nameGap: 16,
           nameTextStyle: { color: '#94a3b8', fontSize: 11 },
           min: 0,
           axisLabel: { color: '#94a3b8', fontSize: 11, formatter: '{value}%' },
@@ -481,7 +556,7 @@ function buildConditionChartOption(params: {
         {
           type: 'value',
           name: '対局数',
-          nameGap: 14,
+          nameGap: 16,
           nameTextStyle: { color: '#64748b', fontSize: 11 },
           min: 0,
           minInterval: 1,
@@ -496,7 +571,7 @@ function buildConditionChartOption(params: {
           yAxisIndex: 1,
           data: buckets.map((b) => b.matchCount),
           itemStyle: { color: barColor, borderRadius: [3, 3, 0, 0] },
-          barMaxWidth: 26,
+          barMaxWidth: 32,
         },
         {
           name: '和了率',
@@ -517,8 +592,12 @@ function buildConditionChartOption(params: {
                       yAxis: Number((overallWin * 100).toFixed(2)),
                       lineStyle: { color: '#34d399', type: 'dashed' as const, opacity: 0.55 },
                       label: {
+                        position: 'insideStartTop' as const,
                         formatter: `和了 ${(overallWin * 100).toFixed(1)}%`,
                         color: '#6ee7b7',
+                        backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                        padding: [2, 5],
+                        borderRadius: 3,
                         fontSize: 10,
                       },
                     },
@@ -545,8 +624,12 @@ function buildConditionChartOption(params: {
                       yAxis: Number((overallNonRiichi * 100).toFixed(2)),
                       lineStyle: { color: '#fb7185', type: 'dashed' as const, opacity: 0.6 },
                       label: {
+                        position: 'insideStartTop' as const,
                         formatter: `放銃 ${(overallNonRiichi * 100).toFixed(1)}%`,
                         color: '#fda4af',
+                        backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                        padding: [2, 5],
+                        borderRadius: 3,
                         fontSize: 10,
                       },
                     },
@@ -562,7 +645,11 @@ function buildConditionChartOption(params: {
   const isAvgRank = metric === 'avgRank';
   const seriesLabel = isAvgRank ? '平均順位' : 'ラス率';
   const activeLineColor = isAvgRank ? lineColor : '#f43f5e';
-  const baseLastRatePct = Number((100 / playerCount).toFixed(1));
+  const overallAvgRank = overall?.avgRank ?? baseAvgRank;
+  const overallLastRatePct =
+    overall?.lastRate != null
+      ? Number((overall.lastRate * 100).toFixed(1))
+      : Number((100 / playerCount).toFixed(1));
 
   const lineData = buckets.map((b) => {
     const rawVal = isAvgRank
@@ -577,7 +664,7 @@ function buildConditionChartOption(params: {
       symbolSize: low ? 5 : 8,
       itemStyle: {
         color: activeLineColor,
-        opacity: low ? 0.5 : 1,
+        opacity: low ? 0.45 : 1,
       },
     };
   });
@@ -585,22 +672,30 @@ function buildConditionChartOption(params: {
   const markLineData = isAvgRank
     ? [
         {
-          yAxis: baseAvgRank,
+          yAxis: Number(overallAvgRank.toFixed(3)),
           lineStyle: { color: '#64748b', type: 'dashed' as const },
           label: {
-            formatter: `基準 ${baseAvgRank.toFixed(2)}`,
-            color: '#94a3b8',
+            position: 'insideStartTop' as const,
+            formatter: `平均 ${overallAvgRank.toFixed(2)}`,
+            color: '#cbd5e1',
+            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+            padding: [2, 5],
+            borderRadius: 3,
             fontSize: 10,
           },
         },
       ]
     : [
         {
-          yAxis: baseLastRatePct,
+          yAxis: overallLastRatePct,
           lineStyle: { color: '#64748b', type: 'dashed' as const },
           label: {
-            formatter: `均等 ${baseLastRatePct}%`,
-            color: '#94a3b8',
+            position: 'insideStartTop' as const,
+            formatter: `平均 ${overallLastRatePct}%`,
+            color: '#cbd5e1',
+            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+            padding: [2, 5],
+            borderRadius: 3,
             fontSize: 10,
           },
         },
@@ -609,24 +704,15 @@ function buildConditionChartOption(params: {
   return {
     backgroundColor: 'transparent',
     tooltip: baseTooltip,
-    legend: {
-      top: 0,
-      right: 12,
-      textStyle: { color: '#94a3b8', fontSize: 11 },
-    },
-    grid: {
-      left: 48,
-      right: 46,
-      top: 42,
-      bottom: showMatchCountInLabel ? 42 : 30,
-    },
+    legend: sharedLegend,
+    grid: sharedGrid,
     xAxis: baseXAxis,
     yAxis: [
       isAvgRank
         ? {
             type: 'value',
             name: '平均順位',
-            nameGap: 14,
+            nameGap: 16,
             nameTextStyle: { color: '#94a3b8', fontSize: 11 },
             inverse: true,
             min: 1,
@@ -637,7 +723,7 @@ function buildConditionChartOption(params: {
         : {
             type: 'value',
             name: seriesLabel,
-            nameGap: 14,
+            nameGap: 16,
             nameTextStyle: { color: '#94a3b8', fontSize: 11 },
             min: 0,
             axisLabel: { color: '#94a3b8', fontSize: 11, formatter: '{value}%' },
@@ -646,7 +732,7 @@ function buildConditionChartOption(params: {
       {
         type: 'value',
         name: '対局数',
-        nameGap: 14,
+        nameGap: 16,
         nameTextStyle: { color: '#64748b', fontSize: 11 },
         min: 0,
         minInterval: 1,
@@ -661,7 +747,7 @@ function buildConditionChartOption(params: {
         yAxisIndex: 1,
         data: buckets.map((b) => b.matchCount),
         itemStyle: { color: barColor, borderRadius: [3, 3, 0, 0] },
-        barMaxWidth: 26,
+        barMaxWidth: 32,
       },
       {
         name: seriesLabel,
@@ -784,7 +870,6 @@ export function TrendsView({
 
   const meta = GAME_TYPE_META[gameType];
   const overall = data?.activity.overall;
-  const effDeadband = getEfficiencyDeadband(meta.playerCount);
 
   const { volumeOption, dailyOrderOption } = useMemo<{
     volumeOption: EChartsCoreOption;
@@ -931,8 +1016,12 @@ export function TrendsView({
                     yAxis: meta.baseAvgRank,
                     lineStyle: { color: '#64748b', type: 'dashed' },
                     label: {
+                      position: 'insideStartTop',
                       formatter: `基準 ${meta.baseAvgRank.toFixed(2)}`,
-                      color: '#94a3b8',
+                      color: '#cbd5e1',
+                      backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                      padding: [2, 5],
+                      borderRadius: 3,
                       fontSize: 10,
                     },
                   }
@@ -940,8 +1029,12 @@ export function TrendsView({
                     yAxis: 0,
                     lineStyle: { color: '#64748b', type: 'dashed' },
                     label: {
+                      position: 'insideStartTop',
                       formatter: '0 pt',
-                      color: '#94a3b8',
+                      color: '#cbd5e1',
+                      backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                      padding: [2, 5],
+                      borderRadius: 3,
                       fontSize: 10,
                     },
                   },
@@ -954,8 +1047,9 @@ export function TrendsView({
 
     const activity = data?.activity;
     const dailyOrderOpt = buildConditionChartOption({
-      buckets: activity?.byDailyGameOrder ?? [],
+      buckets: activity?.bySessionOrderCompact ?? [],
       overall: activity?.overall,
+      gameType,
       playerCount: meta.playerCount,
       baseAvgRank: meta.baseAvgRank,
       barColor: 'rgba(167, 139, 250, 0.34)',
@@ -974,18 +1068,115 @@ export function TrendsView({
     granularity,
     overlayMetric,
     orderMetric,
+    gameType,
     meta.playerCount,
     meta.baseAvgRank,
   ]);
 
   const summary = data?.activity.summary;
   const sessionMental = data?.activity.sessionMental;
-  const baseLastRate = 1 / meta.playerCount;
+  const firstMatch = sessionMental?.firstMatch;
+  const continued = sessionMental?.continued;
   const hasDetailedStats = (overall?.roundCount ?? 0) > 0;
+  const isOrderContentMode = orderMetric === 'dealInEfficiency' || orderMetric === 'winDealIn';
+
+  // 1戦目 vs 2戦目以降（連戦）の独立2標本 z 検定（連戦側を 1戦目と比較）
+  const continuedVsFirst = useMemo(() => {
+    if (!firstMatch || !continued) return null;
+    const nonRiichi = evaluateRateSignificance({
+      actual: continued.nonRiichiDealInRate,
+      actualN: continued.roundCount,
+      reference: firstMatch.nonRiichiDealInRate,
+      referenceN: firstMatch.roundCount,
+      mode: 'independent',
+      direction: -1,
+      minSampleN: LOW_ROUND_THRESHOLD,
+    });
+    const efficiency = evaluateEfficiencySignificance({
+      gameType,
+      actual: continued.netPointEfficiency,
+      actualRounds: continued.roundCount,
+      reference: firstMatch.netPointEfficiency,
+      referenceRounds: firstMatch.roundCount,
+      mode: 'independent',
+      minRounds: LOW_ROUND_THRESHOLD,
+    });
+    const win = evaluateRateSignificance({
+      actual: continued.winRate,
+      actualN: continued.roundCount,
+      reference: firstMatch.winRate,
+      referenceN: firstMatch.roundCount,
+      mode: 'independent',
+      direction: 1,
+      minSampleN: LOW_ROUND_THRESHOLD,
+    });
+    const lastRate = evaluateRateSignificance({
+      actual: continued.lastRate,
+      actualN: continued.matchCount,
+      reference: firstMatch.lastRate,
+      referenceN: firstMatch.matchCount,
+      mode: 'independent',
+      direction: -1,
+      minSampleN: LOW_SAMPLE_THRESHOLD,
+    });
+    const avgRank = evaluateAvgRankSignificance({
+      gameType,
+      actual: continued.avgRank,
+      actualMatches: continued.matchCount,
+      reference: firstMatch.avgRank,
+      referenceMatches: firstMatch.matchCount,
+      mode: 'independent',
+      minMatches: LOW_SAMPLE_THRESHOLD,
+    });
+    return { nonRiichi, efficiency, win, lastRate, avgRank };
+  }, [firstMatch, continued, gameType]);
 
   const baselineSummaryText = hasDetailedStats
     ? `期間平均: 非立直放銃 ${formatPercent(overall?.nonRiichiDealInRate, 1)} / 調整打点効率 ${formatSignedInteger(overall?.netPointEfficiency)} / 和了 ${formatPercent(overall?.winRate, 1)}`
     : '試合別詳細スタッツ未取得（同期・再取得で非立直放銃率や調整打点効率が表示されます）';
+
+  const continuedBaselineText =
+    continued && continued.matchCount > 0
+      ? mentalViewMode === 'content'
+        ? `続行平均 (${continued.matchCount}戦/${formatInteger(continued.roundCount)}局): 非立直放銃 ${formatPercent(continued.nonRiichiDealInRate, 1)} / 調整効率 ${formatSignedInteger(continued.netPointEfficiency)}`
+        : `続行平均 (${continued.matchCount}戦): ラス率 ${formatPercent(continued.lastRate, 1)} / 平均順位 ${formatDecimal(continued.avgRank, 2)}`
+      : '';
+
+  const sessionAlertBadge = (() => {
+    if (!continuedVsFirst) return null;
+    const primaryChecks = isOrderContentMode
+      ? [continuedVsFirst.nonRiichi, continuedVsFirst.efficiency]
+      : [continuedVsFirst.lastRate, continuedVsFirst.avgRank];
+    const hasSigBad = primaryChecks.some((s) => s?.level === 'significant' && s.tone === 'bad');
+    const hasSigGood = primaryChecks.some((s) => s?.level === 'significant' && s.tone === 'good');
+    const hasTrendBad = primaryChecks.some((s) => s?.level === 'trend' && s.tone === 'bad');
+    const hasTrendGood = primaryChecks.some((s) => s?.level === 'trend' && s.tone === 'good');
+    if (hasSigBad) {
+      return {
+        label: '連戦で有意に悪化 (p<0.05)',
+        className: 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/40',
+      };
+    }
+    if (hasSigGood) {
+      return {
+        label: '連戦で有意に良化 (p<0.05)',
+        className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
+      };
+    }
+    if (hasTrendBad) {
+      return {
+        label: '連戦で悪化傾向',
+        className: 'bg-rose-500/15 text-rose-300/90 ring-1 ring-rose-500/30',
+      };
+    }
+    if (hasTrendGood) {
+      return {
+        label: '連戦で良化傾向',
+        className: 'bg-emerald-500/15 text-emerald-300/90 ring-1 ring-emerald-500/30',
+      };
+    }
+    return null;
+  })();
 
   return (
     <div className="space-y-5">
@@ -996,7 +1187,7 @@ export function TrendsView({
             稼働・コンディション分析（{meta.label}）
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            対局ペース・着順内訳・セッション継続・連続対局数ごとの非立直放銃率や調整打点効率の変化を分析します（時刻はすべて JST）
+            対局ペース・着順内訳・セッション継続・連続対局数ごとの非立直放銃率や調整打点効率の変化を分析します（統計的に傾向が出た箇所のみ色分け）
           </p>
         </div>
         <div className="inline-flex shrink-0 rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
@@ -1153,9 +1344,7 @@ export function TrendsView({
                   />
                 </div>
                 <p className="mb-3 mt-0.5 text-[11px] text-slate-500">
-                  {mentalViewMode === 'content'
-                    ? '前戦の着順ごとの継続率と、続行した次戦の非立直放銃率・調整打点効率・和了/副露率を表示します（下段は期間平均比）'
-                    : '前戦の着順ごとの継続率と、続行した次戦のラス率・平均順位・収支を表示します'}
+                  続行試合どうし（2戦目以降の平均比）で比較します。{continuedBaselineText}
                 </p>
 
                 {/* 前戦着順別テーブル */}
@@ -1184,41 +1373,41 @@ export function TrendsView({
                         {(sessionMental?.byPrevRank ?? []).map((row) => {
                           const continuePct =
                             row.continueRate !== null ? Math.round(row.continueRate * 100) : 0;
-                          const nonRiichiTone = getDeltaTone(
-                            row.nonRiichiDealInRate,
-                            overall?.nonRiichiDealInRate ?? null,
-                            -1,
-                            RATE_DIFF_DEADBAND,
-                          );
-                          const effTone = getDeltaTone(
-                            row.netPointEfficiency,
-                            overall?.netPointEfficiency ?? null,
-                            1,
-                            effDeadband,
-                          );
-                          const winTone = getDeltaTone(
-                            row.winRate,
-                            overall?.winRate ?? null,
-                            1,
-                            RATE_DIFF_DEADBAND,
-                          );
-                          const nonRiichiDiff =
-                            row.nonRiichiDealInRate !== null &&
-                            overall?.nonRiichiDealInRate != null
-                              ? row.nonRiichiDealInRate - overall.nonRiichiDealInRate
-                              : null;
-                          const effDiff =
-                            row.netPointEfficiency !== null && overall?.netPointEfficiency != null
-                              ? row.netPointEfficiency - overall.netPointEfficiency
-                              : null;
+                          const nonRiichiSig = evaluateRateSignificance({
+                            actual: row.nonRiichiDealInRate,
+                            actualN: row.roundCount,
+                            reference: continued?.nonRiichiDealInRate ?? null,
+                            referenceN: continued?.roundCount ?? 0,
+                            mode: 'subset',
+                            direction: -1,
+                            minSampleN: LOW_ROUND_THRESHOLD,
+                          });
+                          const effSig = evaluateEfficiencySignificance({
+                            gameType,
+                            actual: row.netPointEfficiency,
+                            actualRounds: row.roundCount,
+                            reference: continued?.netPointEfficiency ?? null,
+                            referenceRounds: continued?.roundCount ?? 0,
+                            mode: 'subset',
+                            minRounds: LOW_ROUND_THRESHOLD,
+                          });
+                          const winSig = evaluateRateSignificance({
+                            actual: row.winRate,
+                            actualN: row.roundCount,
+                            reference: continued?.winRate ?? null,
+                            referenceN: continued?.roundCount ?? 0,
+                            mode: 'subset',
+                            direction: 1,
+                            minSampleN: LOW_ROUND_THRESHOLD,
+                          });
                           const callDiff =
-                            row.callRate !== null && overall?.callRate != null
-                              ? row.callRate - overall.callRate
+                            row.callRate !== null && continued?.callRate != null
+                              ? row.callRate - continued.callRate
                               : null;
 
                           const rowTitle =
                             row.matchCount > 0
-                              ? `${row.label}: ${row.matchCount}戦 (${row.roundCount}局) / 立直率 ${formatPercent(row.riichiRate, 1)} / 平均放銃点 ${formatInteger(row.avgDealInScore)} / ラス率 ${formatPercent(row.lastRate, 1)} / 平均順位 ${formatDecimal(row.avgRank, 2)}`
+                              ? `${row.label}: ${row.matchCount}戦 (${row.roundCount}局) / 非立直放銃[${nonRiichiSig ? getSignificanceLabel(nonRiichiSig.level) : '—'}] / 調整効率[${effSig ? getSignificanceLabel(effSig.level) : '—'}] / 立直率 ${formatPercent(row.riichiRate, 1)} / 平均放銃点 ${formatInteger(row.avgDealInScore)}`
                               : `${row.label}: 続行データなし`;
 
                           return (
@@ -1251,16 +1440,14 @@ export function TrendsView({
                                   className={`font-semibold ${
                                     row.nonRiichiDealInRate === null
                                       ? 'text-slate-500'
-                                      : getToneTextClass(nonRiichiTone)
+                                      : getSigTextClass(nonRiichiSig)
                                   }`}
                                 >
                                   {formatPercent(row.nonRiichiDealInRate, 1)}
                                 </div>
-                                {nonRiichiDiff !== null && (
-                                  <div
-                                    className={`text-[10px] ${getToneSubTextClass(nonRiichiTone)}`}
-                                  >
-                                    {formatSignedPercent(nonRiichiDiff, 1)}
+                                {nonRiichiSig && (
+                                  <div className={`text-[10px] ${getSigSubTextClass(nonRiichiSig)}`}>
+                                    {formatSignedPercent(nonRiichiSig.diff, 1)}
                                   </div>
                                 )}
                               </td>
@@ -1269,14 +1456,14 @@ export function TrendsView({
                                   className={`font-semibold ${
                                     row.netPointEfficiency === null
                                       ? 'text-slate-500'
-                                      : getToneTextClass(effTone)
+                                      : getSigTextClass(effSig)
                                   }`}
                                 >
                                   {formatSignedInteger(row.netPointEfficiency)}
                                 </div>
-                                {effDiff !== null && (
-                                  <div className={`text-[10px] ${getToneSubTextClass(effTone)}`}>
-                                    {formatSignedInteger(effDiff)}
+                                {effSig && (
+                                  <div className={`text-[10px] ${getSigSubTextClass(effSig)}`}>
+                                    {formatSignedInteger(effSig.diff)}
                                   </div>
                                 )}
                               </td>
@@ -1284,7 +1471,7 @@ export function TrendsView({
                                 className={`whitespace-nowrap px-2 py-2 text-right ${
                                   row.winRate === null
                                     ? 'text-slate-500'
-                                    : getToneTextClass(winTone)
+                                    : getSigTextClass(winSig)
                                 }`}
                               >
                                 {formatPercent(row.winRate, 1)}
@@ -1323,22 +1510,24 @@ export function TrendsView({
                         {(sessionMental?.byPrevRank ?? []).map((row) => {
                           const continuePct =
                             row.continueRate !== null ? Math.round(row.continueRate * 100) : 0;
-                          const avgRankColor =
-                            row.avgRank === null
-                              ? 'text-slate-500'
-                              : row.avgRank < meta.baseAvgRank
-                                ? 'text-emerald-300'
-                                : row.avgRank > meta.baseAvgRank
-                                  ? 'text-rose-300'
-                                  : 'text-slate-200';
-                          const lastRateColor =
-                            row.lastRate === null
-                              ? 'text-slate-500'
-                              : row.lastRate < baseLastRate
-                                ? 'text-emerald-300'
-                                : row.lastRate > baseLastRate
-                                  ? 'text-rose-300'
-                                  : 'text-slate-200';
+                          const lastSig = evaluateRateSignificance({
+                            actual: row.lastRate,
+                            actualN: row.matchCount,
+                            reference: continued?.lastRate ?? null,
+                            referenceN: continued?.matchCount ?? 0,
+                            mode: 'subset',
+                            direction: -1,
+                            minSampleN: LOW_SAMPLE_THRESHOLD,
+                          });
+                          const avgRankSig = evaluateAvgRankSignificance({
+                            gameType,
+                            actual: row.avgRank,
+                            actualMatches: row.matchCount,
+                            reference: continued?.avgRank ?? null,
+                            referenceMatches: continued?.matchCount ?? 0,
+                            mode: 'subset',
+                            minMatches: LOW_SAMPLE_THRESHOLD,
+                          });
                           const ptColor =
                             row.totalGradingScore > 0
                               ? 'text-emerald-400'
@@ -1372,12 +1561,20 @@ export function TrendsView({
                                 </div>
                               </td>
                               <td
-                                className={`whitespace-nowrap px-2 py-2 text-right font-semibold ${lastRateColor}`}
+                                className={`whitespace-nowrap px-2 py-2 text-right font-semibold ${
+                                  row.lastRate === null
+                                    ? 'text-slate-500'
+                                    : getSigTextClass(lastSig)
+                                }`}
                               >
                                 {formatPercent(row.lastRate, 1)}
                               </td>
                               <td
-                                className={`whitespace-nowrap px-2 py-2 text-right ${avgRankColor}`}
+                                className={`whitespace-nowrap px-2 py-2 text-right ${
+                                  row.avgRank === null
+                                    ? 'text-slate-500'
+                                    : getSigTextClass(avgRankSig)
+                                }`}
                               >
                                 {row.avgRank !== null ? formatDecimal(row.avgRank, 2) : '—'}
                               </td>
@@ -1400,39 +1597,38 @@ export function TrendsView({
               {/* セッション累計収支別（勝ち越し中 vs 負け越し中） */}
               <div className="mt-4 border-t border-slate-800 pt-3">
                 <div className="mb-2 text-[11px] font-medium text-slate-400">
-                  セッション累計収支別の続行内容（直前までのセッション合計pt）
+                  セッション累計収支別の続行内容（直前までのセッション合計pt・続行平均比）
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   {(sessionMental?.bySessionBalance ?? []).map((bal) => {
                     const isPlus = bal.key === 'plus';
-                    const nonRiichiTone = getDeltaTone(
-                      bal.nonRiichiDealInRate,
-                      overall?.nonRiichiDealInRate ?? null,
-                      -1,
-                      RATE_DIFF_DEADBAND,
-                    );
-                    const effTone = getDeltaTone(
-                      bal.netPointEfficiency,
-                      overall?.netPointEfficiency ?? null,
-                      1,
-                      effDeadband,
-                    );
-                    const nonRiichiDiff =
-                      bal.nonRiichiDealInRate !== null && overall?.nonRiichiDealInRate != null
-                        ? bal.nonRiichiDealInRate - overall.nonRiichiDealInRate
-                        : null;
-                    const effDiff =
-                      bal.netPointEfficiency !== null && overall?.netPointEfficiency != null
-                        ? bal.netPointEfficiency - overall.netPointEfficiency
-                        : null;
-                    const lastRateColor =
-                      bal.lastRate === null
-                        ? 'text-slate-500'
-                        : bal.lastRate < baseLastRate
-                          ? 'text-emerald-300'
-                          : bal.lastRate > baseLastRate
-                            ? 'text-rose-300'
-                            : 'text-slate-200';
+                    const nonRiichiSig = evaluateRateSignificance({
+                      actual: bal.nonRiichiDealInRate,
+                      actualN: bal.roundCount,
+                      reference: continued?.nonRiichiDealInRate ?? null,
+                      referenceN: continued?.roundCount ?? 0,
+                      mode: 'subset',
+                      direction: -1,
+                      minSampleN: LOW_ROUND_THRESHOLD,
+                    });
+                    const effSig = evaluateEfficiencySignificance({
+                      gameType,
+                      actual: bal.netPointEfficiency,
+                      actualRounds: bal.roundCount,
+                      reference: continued?.netPointEfficiency ?? null,
+                      referenceRounds: continued?.roundCount ?? 0,
+                      mode: 'subset',
+                      minRounds: LOW_ROUND_THRESHOLD,
+                    });
+                    const lastSig = evaluateRateSignificance({
+                      actual: bal.lastRate,
+                      actualN: bal.matchCount,
+                      reference: continued?.lastRate ?? null,
+                      referenceN: continued?.matchCount ?? 0,
+                      mode: 'subset',
+                      direction: -1,
+                      minSampleN: LOW_SAMPLE_THRESHOLD,
+                    });
                     const ptColor =
                       bal.totalGradingScore > 0
                         ? 'text-emerald-400'
@@ -1440,9 +1636,15 @@ export function TrendsView({
                           ? 'text-rose-400'
                           : 'text-slate-400';
 
+                    const cardTitle =
+                      bal.matchCount > 0
+                        ? `${bal.label}: ${bal.matchCount}戦 (${bal.roundCount}局) / 非立直放銃[${nonRiichiSig ? getSignificanceLabel(nonRiichiSig.level) : '—'}] / 調整効率[${effSig ? getSignificanceLabel(effSig.level) : '—'}]`
+                        : `${bal.label}: データなし`;
+
                     return (
                       <div
                         key={bal.key}
+                        title={cardTitle}
                         className={`rounded-lg border bg-slate-900/60 p-2.5 sm:p-3 ${
                           isPlus ? 'border-emerald-500/25' : 'border-rose-500/25'
                         }`}
@@ -1469,17 +1671,13 @@ export function TrendsView({
                                   className={`whitespace-nowrap text-sm font-bold sm:text-base ${
                                     bal.nonRiichiDealInRate === null
                                       ? 'text-slate-500'
-                                      : getToneTextClass(nonRiichiTone)
+                                      : getSigTextClass(nonRiichiSig)
                                   }`}
                                 >
                                   {formatPercent(bal.nonRiichiDealInRate, 1)}
                                 </div>
-                                <div
-                                  className={`text-[10px] ${getToneSubTextClass(nonRiichiTone)}`}
-                                >
-                                  {nonRiichiDiff !== null
-                                    ? formatSignedPercent(nonRiichiDiff, 1)
-                                    : '—'}
+                                <div className={`text-[10px] ${getSigSubTextClass(nonRiichiSig)}`}>
+                                  {nonRiichiSig ? formatSignedPercent(nonRiichiSig.diff, 1) : '—'}
                                 </div>
                               </div>
                               <div>
@@ -1488,13 +1686,13 @@ export function TrendsView({
                                   className={`whitespace-nowrap text-sm font-bold sm:text-base ${
                                     bal.netPointEfficiency === null
                                       ? 'text-slate-500'
-                                      : getToneTextClass(effTone)
+                                      : getSigTextClass(effSig)
                                   }`}
                                 >
                                   {formatSignedInteger(bal.netPointEfficiency)}
                                 </div>
-                                <div className={`text-[10px] ${getToneSubTextClass(effTone)}`}>
-                                  {effDiff !== null ? formatSignedInteger(effDiff) : '—'}
+                                <div className={`text-[10px] ${getSigSubTextClass(effSig)}`}>
+                                  {effSig ? formatSignedInteger(effSig.diff) : '—'}
                                 </div>
                               </div>
                             </div>
@@ -1518,7 +1716,11 @@ export function TrendsView({
                               <div className="flex items-baseline gap-1 whitespace-nowrap">
                                 <span className="text-[10px] text-slate-400">ラス率</span>
                                 <span
-                                  className={`text-base font-bold tabular-nums sm:text-lg ${lastRateColor}`}
+                                  className={`text-base font-bold tabular-nums sm:text-lg ${
+                                    bal.lastRate === null
+                                      ? 'text-slate-500'
+                                      : getSigTextClass(lastSig)
+                                  }`}
                                 >
                                   {formatPercent(bal.lastRate, 1)}
                                 </span>
@@ -1549,34 +1751,246 @@ export function TrendsView({
               </div>
             </div>
 
-            {/* 右: 連続対局数別パフォーマンス（非立直放銃 × 効率 / 和了 × 非立直放銃 / ラス率 / 平均順位） */}
-            <div className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="whitespace-nowrap text-xs font-semibold text-slate-300">
-                    連続対局数別パフォーマンス
-                  </h3>
-                  <span
-                    className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
-                      data?.activity.sessionGapMode === 'auto'
-                        ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
-                        : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
-                    }`}
-                  >
-                    {data?.activity.sessionGapMode === 'auto' ? '自動閾値' : '既定閾値'}:{' '}
-                    {data?.activity.sessionGapMinutes ?? 60}分以内
-                  </span>
+            {/* 右: 連続対局数別パフォーマンス（1戦目 vs 連戦サマリー + 1〜3戦目・4戦目+グラフ） */}
+            <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-[#161b22] p-4">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="whitespace-nowrap text-xs font-semibold text-slate-300">
+                      連続対局数別パフォーマンス
+                    </h3>
+                    <span
+                      className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${
+                        data?.activity.sessionGapMode === 'auto'
+                          ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
+                          : 'bg-slate-800 text-slate-300 ring-1 ring-slate-700'
+                      }`}
+                    >
+                      {data?.activity.sessionGapMode === 'auto' ? '自動閾値' : '既定閾値'}:{' '}
+                      {data?.activity.sessionGapMinutes ?? 60}分以内
+                    </span>
+                  </div>
+                  <MetricSwitch
+                    options={CONDITION_METRIC_OPTIONS}
+                    value={orderMetric}
+                    onChange={setOrderMetric}
+                  />
                 </div>
-                <MetricSwitch
-                  options={CONDITION_METRIC_OPTIONS}
-                  value={orderMetric}
-                  onChange={setOrderMetric}
-                />
+                <p className="mb-3 mt-0.5 text-[11px] text-slate-500">
+                  {baselineSummaryText}（4戦目以降は集約表示・誤差範囲は中立色）
+                </p>
+
+                {/* 1戦目 vs 2戦目以降（連戦）サマリー比較 */}
+                {firstMatch && continued && (
+                  <div className="mb-3 grid grid-cols-2 gap-2.5">
+                    {/* 1戦目（新規） */}
+                    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold text-slate-200">
+                          1戦目（新規）
+                        </span>
+                        <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
+                          {firstMatch.matchCount}戦
+                          {firstMatch.roundCount > 0
+                            ? ` (${formatInteger(firstMatch.roundCount)}局)`
+                            : ''}
+                        </span>
+                      </div>
+                      {isOrderContentMode ? (
+                        <>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5 tabular-nums">
+                            <div>
+                              <div className="text-[10px] text-slate-500">非立直放銃</div>
+                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                                {formatPercent(firstMatch.nonRiichiDealInRate, 1)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-slate-500">調整効率</div>
+                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                                {formatSignedInteger(firstMatch.netPointEfficiency)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-2 text-[10px] text-slate-400 tabular-nums">
+                            <span>和了 {formatPercent(firstMatch.winRate, 1)}</span>
+                            <span>副露 {formatPercent(firstMatch.callRate, 1)}</span>
+                            <span>平均 {formatDecimal(firstMatch.avgRank, 2)}</span>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5 tabular-nums">
+                            <div>
+                              <div className="text-[10px] text-slate-500">ラス率</div>
+                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                                {formatPercent(firstMatch.lastRate, 1)}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-slate-500">平均順位</div>
+                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                                {formatDecimal(firstMatch.avgRank, 2)}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-1 flex flex-wrap justify-between gap-x-2 text-[10px] text-slate-400 tabular-nums">
+                            <span>1着 {formatPercent(firstMatch.topRate, 1)}</span>
+                            <span>{formatSignedInteger(firstMatch.totalGradingScore)} pt</span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    {/* 2戦目以降（連戦） */}
+                    <div
+                      className={`rounded-lg border bg-slate-900/60 p-2.5 ${
+                        sessionAlertBadge?.className.includes('rose')
+                          ? 'border-rose-500/40'
+                          : sessionAlertBadge?.className.includes('emerald')
+                            ? 'border-emerald-500/40'
+                            : 'border-slate-800'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold text-slate-200">
+                          2戦目以降（連戦）
+                        </span>
+                        <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
+                          {continued.matchCount}戦
+                          {continued.roundCount > 0
+                            ? ` (${formatInteger(continued.roundCount)}局)`
+                            : ''}
+                        </span>
+                      </div>
+                      {isOrderContentMode ? (
+                        <>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5 tabular-nums">
+                            <div
+                              title={
+                                continuedVsFirst?.nonRiichi
+                                  ? `1戦目比: ${getSignificanceLabel(continuedVsFirst.nonRiichi.level)}`
+                                  : undefined
+                              }
+                            >
+                              <div className="text-[10px] text-slate-500">非立直放銃</div>
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  continued.nonRiichiDealInRate === null
+                                    ? 'text-slate-500'
+                                    : getSigTextClass(continuedVsFirst?.nonRiichi ?? null)
+                                }`}
+                              >
+                                {formatPercent(continued.nonRiichiDealInRate, 1)}
+                              </div>
+                              <div
+                                className={`text-[10px] ${getSigSubTextClass(continuedVsFirst?.nonRiichi ?? null)}`}
+                              >
+                                {continuedVsFirst?.nonRiichi
+                                  ? `1戦目比 ${formatSignedPercent(continuedVsFirst.nonRiichi.diff, 1)}`
+                                  : '—'}
+                              </div>
+                            </div>
+                            <div
+                              title={
+                                continuedVsFirst?.efficiency
+                                  ? `1戦目比: ${getSignificanceLabel(continuedVsFirst.efficiency.level)}`
+                                  : undefined
+                              }
+                            >
+                              <div className="text-[10px] text-slate-500">調整効率</div>
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  continued.netPointEfficiency === null
+                                    ? 'text-slate-500'
+                                    : getSigTextClass(continuedVsFirst?.efficiency ?? null)
+                                }`}
+                              >
+                                {formatSignedInteger(continued.netPointEfficiency)}
+                              </div>
+                              <div
+                                className={`text-[10px] ${getSigSubTextClass(continuedVsFirst?.efficiency ?? null)}`}
+                              >
+                                {continuedVsFirst?.efficiency
+                                  ? `1戦目比 ${formatSignedInteger(continuedVsFirst.efficiency.diff)}`
+                                  : '—'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 tabular-nums">
+                            <span>
+                              和了 {formatPercent(continued.winRate, 1)} / 平均{' '}
+                              {formatDecimal(continued.avgRank, 2)}
+                            </span>
+                            {sessionAlertBadge && (
+                              <span
+                                className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-semibold ${sessionAlertBadge.className}`}
+                              >
+                                {sessionAlertBadge.label}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5 tabular-nums">
+                            <div>
+                              <div className="text-[10px] text-slate-500">ラス率</div>
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  continued.lastRate === null
+                                    ? 'text-slate-500'
+                                    : getSigTextClass(continuedVsFirst?.lastRate ?? null)
+                                }`}
+                              >
+                                {formatPercent(continued.lastRate, 1)}
+                              </div>
+                              <div
+                                className={`text-[10px] ${getSigSubTextClass(continuedVsFirst?.lastRate ?? null)}`}
+                              >
+                                {continuedVsFirst?.lastRate
+                                  ? `1戦目比 ${formatSignedPercent(continuedVsFirst.lastRate.diff, 1)}`
+                                  : '—'}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] text-slate-500">平均順位</div>
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  continued.avgRank === null
+                                    ? 'text-slate-500'
+                                    : getSigTextClass(continuedVsFirst?.avgRank ?? null)
+                                }`}
+                              >
+                                {formatDecimal(continued.avgRank, 2)}
+                              </div>
+                              <div
+                                className={`text-[10px] ${getSigSubTextClass(continuedVsFirst?.avgRank ?? null)}`}
+                              >
+                                {continuedVsFirst?.avgRank
+                                  ? `1戦目比 ${continuedVsFirst.avgRank.diff > 0 ? '+' : ''}${continuedVsFirst.avgRank.diff.toFixed(2)}`
+                                  : '—'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 tabular-nums">
+                            <span>{formatSignedInteger(continued.totalGradingScore)} pt</span>
+                            {sessionAlertBadge && (
+                              <span
+                                className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-semibold ${sessionAlertBadge.className}`}
+                              >
+                                {sessionAlertBadge.label}
+                              </span>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
-              <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
-                前局終了から {data?.activity.sessionGapMinutes ?? 60} 分以内を連戦として集計（日付跨ぎも継続）。{baselineSummaryText}
-              </p>
-              <EChart option={dailyOrderOption} height={310} />
+
+              <EChart option={dailyOrderOption} height={275} />
             </div>
           </section>
         </>

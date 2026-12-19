@@ -54,10 +54,29 @@ export interface PostRankBucket extends ActivityBucket {
 }
 
 export interface SessionMentalSummary {
+  /** セッション1戦目（新規セッション開始戦） */
+  readonly firstMatch: ActivityBucket;
+  /** セッション2戦目以降（連戦・続行試合全体） */
+  readonly continued: ActivityBucket;
   /** 前戦着順別の継続率＆次戦成績 */
   readonly byPrevRank: readonly PostRankBucket[];
   /** セッション累計収支（勝ち越し中 / 負け越し中）別の続行時成績 */
   readonly bySessionBalance: readonly ActivityBucket[];
+}
+
+export type SignificanceLevel = 'significant' | 'trend' | 'noise' | 'insufficient';
+export type SignificanceTone = 'good' | 'bad' | 'neutral';
+export type SignificanceComparisonMode = 'subset' | 'independent';
+
+export interface SignificanceEvaluation {
+  /** 対象 − 基準の表示用差分 */
+  readonly diff: number;
+  /** 標準化差 z（正が 対象 > 比較相手） */
+  readonly zScore: number;
+  /** 統計的有意水準: significant(|z|>=1.96) / trend(|z|>=1.645) / noise / insufficient */
+  readonly level: SignificanceLevel;
+  /** 色分けトーン（significant / trend のみ good または bad、それ以外は neutral） */
+  readonly tone: SignificanceTone;
 }
 
 export interface ActivityKpiSummary {
@@ -99,7 +118,9 @@ export interface ActivitySummary {
   readonly byTimeSlot: readonly ActivityBucket[];
   /** セッション内の連続対局数別（1戦目〜5戦目・6戦目+） */
   readonly byDailyGameOrder: readonly ActivityBucket[];
-  /** セッション・メンタル分析（前戦着順別＆累計収支別の続行成績） */
+  /** セッション内の連続対局数別・集約版（1戦目〜3戦目・4戦目+） */
+  readonly bySessionOrderCompact: readonly ActivityBucket[];
+  /** セッション・メンタル分析（1戦目vs連戦、前戦着順別＆累計収支別の続行成績） */
   readonly sessionMental: SessionMentalSummary;
 }
 
@@ -146,6 +167,213 @@ const DAILY_ORDER_SPECS: readonly {
   { key: '5', label: '5戦目' },
   { key: '6+', label: '6戦目+' },
 ];
+
+const COMPACT_ORDER_MAX_SINGLE = 3;
+const COMPACT_ORDER_SPECS: readonly {
+  readonly key: string;
+  readonly label: string;
+}[] = [
+  { key: '1', label: '1戦目' },
+  { key: '2', label: '2戦目' },
+  { key: '3', label: '3戦目' },
+  { key: '4+', label: '4戦目+' },
+];
+
+/** 1局あたり調整打点効率の経験標準偏差（z検定の標準誤差算出用） */
+const NET_EFFICIENCY_ROUND_SD: Readonly<Record<GameType, number>> = {
+  pl3: 7600,
+  pl4: 4600,
+};
+
+/** 1戦あたり順位の理論標準偏差 sqrt((k^2 - 1) / 12) */
+const AVG_RANK_MATCH_SD: Readonly<Record<GameType, number>> = {
+  pl3: Math.sqrt(8 / 12),
+  pl4: Math.sqrt(15 / 12),
+};
+
+const Z_THRESHOLD_SIGNIFICANT = 1.96; // p < 0.05 (両側)
+const Z_THRESHOLD_TREND = 1.645; // p < 0.10 (両側)
+
+function finalizeSignificance(
+  diff: number,
+  zScore: number,
+  direction: 1 | -1,
+  insufficient: boolean,
+): SignificanceEvaluation {
+  if (insufficient || !Number.isFinite(zScore)) {
+    return { diff, zScore: 0, level: 'insufficient', tone: 'neutral' };
+  }
+  const absZ = Math.abs(zScore);
+  const level: SignificanceLevel =
+    absZ >= Z_THRESHOLD_SIGNIFICANT
+      ? 'significant'
+      : absZ >= Z_THRESHOLD_TREND
+        ? 'trend'
+        : 'noise';
+  if (level === 'noise') {
+    return { diff, zScore, level, tone: 'neutral' };
+  }
+  const signed = direction * diff;
+  return {
+    diff,
+    zScore,
+    level,
+    tone: signed > 0 ? 'good' : signed < 0 ? 'bad' : 'neutral',
+  };
+}
+
+/**
+ * 率系指標（非立直放銃率・和了率・ラス率など）の統計的有意差を 2標本 z 検定で評価する。
+ *
+ * - mode === 'subset': actual が reference の部分集合のとき、補集合（reference − actual）と比較する。
+ * - mode === 'independent': 1戦目 vs 2戦目以降のように互いに独立な 2 群を直接比較する。
+ */
+export function evaluateRateSignificance(params: {
+  readonly actual: number | null;
+  readonly actualN: number;
+  readonly reference: number | null;
+  readonly referenceN: number;
+  readonly mode: SignificanceComparisonMode;
+  readonly direction: 1 | -1;
+  readonly minSampleN?: number;
+}): SignificanceEvaluation | null {
+  const { actual, actualN, reference, referenceN, mode, direction, minSampleN = 30 } = params;
+  if (
+    actual === null ||
+    reference === null ||
+    !Number.isFinite(actual) ||
+    !Number.isFinite(reference)
+  ) {
+    return null;
+  }
+  const diff = actual - reference;
+  if (actualN < minSampleN || referenceN <= 0) {
+    return finalizeSignificance(diff, 0, direction, true);
+  }
+
+  let compRate: number;
+  let compN: number;
+  let pooledRate: number;
+
+  if (mode === 'subset') {
+    compN = referenceN - actualN;
+    if (compN < minSampleN) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
+    compRate = Math.max(0, Math.min(1, (reference * referenceN - actual * actualN) / compN));
+    pooledRate = Math.max(0, Math.min(1, reference));
+  } else {
+    compN = referenceN;
+    if (compN < minSampleN) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
+    compRate = Math.max(0, Math.min(1, reference));
+    pooledRate = Math.max(
+      0,
+      Math.min(1, (actual * actualN + compRate * compN) / (actualN + compN)),
+    );
+  }
+
+  const variance = pooledRate * (1 - pooledRate) * (1 / actualN + 1 / compN);
+  if (variance <= 0) {
+    return finalizeSignificance(diff, 0, direction, false);
+  }
+  const zScore = (actual - compRate) / Math.sqrt(variance);
+  return finalizeSignificance(diff, zScore, direction, false);
+}
+
+/**
+ * 連続量指標（調整打点効率・平均順位）の統計的有意差を既知の1単位標準偏差を用いた 2標本 z 検定で評価する。
+ */
+function evaluateMeanSignificance(params: {
+  readonly actual: number | null;
+  readonly actualN: number;
+  readonly reference: number | null;
+  readonly referenceN: number;
+  readonly mode: SignificanceComparisonMode;
+  readonly direction: 1 | -1;
+  readonly unitSd: number;
+  readonly minSampleN: number;
+}): SignificanceEvaluation | null {
+  const { actual, actualN, reference, referenceN, mode, direction, unitSd, minSampleN } = params;
+  if (
+    actual === null ||
+    reference === null ||
+    !Number.isFinite(actual) ||
+    !Number.isFinite(reference)
+  ) {
+    return null;
+  }
+  const diff = actual - reference;
+  if (actualN < minSampleN || referenceN <= 0) {
+    return finalizeSignificance(diff, 0, direction, true);
+  }
+
+  let compMean: number;
+  let compN: number;
+  if (mode === 'subset') {
+    compN = referenceN - actualN;
+    if (compN < minSampleN) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
+    compMean = (reference * referenceN - actual * actualN) / compN;
+  } else {
+    compN = referenceN;
+    if (compN < minSampleN) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
+    compMean = reference;
+  }
+
+  const se = unitSd * Math.sqrt(1 / actualN + 1 / compN);
+  if (se <= 0) {
+    return finalizeSignificance(diff, 0, direction, false);
+  }
+  const zScore = (actual - compMean) / se;
+  return finalizeSignificance(diff, zScore, direction, false);
+}
+
+export function evaluateEfficiencySignificance(params: {
+  readonly gameType: GameType;
+  readonly actual: number | null;
+  readonly actualRounds: number;
+  readonly reference: number | null;
+  readonly referenceRounds: number;
+  readonly mode: SignificanceComparisonMode;
+  readonly minRounds?: number;
+}): SignificanceEvaluation | null {
+  return evaluateMeanSignificance({
+    actual: params.actual,
+    actualN: params.actualRounds,
+    reference: params.reference,
+    referenceN: params.referenceRounds,
+    mode: params.mode,
+    direction: 1,
+    unitSd: NET_EFFICIENCY_ROUND_SD[params.gameType],
+    minSampleN: params.minRounds ?? 30,
+  });
+}
+
+export function evaluateAvgRankSignificance(params: {
+  readonly gameType: GameType;
+  readonly actual: number | null;
+  readonly actualMatches: number;
+  readonly reference: number | null;
+  readonly referenceMatches: number;
+  readonly mode: SignificanceComparisonMode;
+  readonly minMatches?: number;
+}): SignificanceEvaluation | null {
+  return evaluateMeanSignificance({
+    actual: params.actual,
+    actualN: params.actualMatches,
+    reference: params.reference,
+    referenceN: params.referenceMatches,
+    mode: params.mode,
+    direction: -1,
+    unitSd: AVG_RANK_MATCH_SD[params.gameType],
+    minSampleN: params.minMatches ?? 10,
+  });
+}
 
 interface MutableBucket {
   readonly key: string;
@@ -423,6 +651,13 @@ export function aggregateActivity(
     createMutableBucket(s.key, s.label, playerCount),
   );
 
+  const compactOrderBuckets = COMPACT_ORDER_SPECS.map((s) =>
+    createMutableBucket(s.key, s.label, playerCount),
+  );
+
+  const firstMatchBucket = createMutableBucket('first', '1戦目（新規）', playerCount);
+  const continuedBucket = createMutableBucket('continued', '2戦目以降（連戦）', playerCount);
+
   const prevRankBuckets = Array.from({ length: playerCount }, (_, idx) =>
     createMutableBucket(`prev_${idx + 1}`, `${idx + 1}着後`, playerCount),
   );
@@ -470,6 +705,7 @@ export function aggregateActivity(
     }
 
     if (isContinued) {
+      addMatchToBucket(continuedBucket, m, playerCount, matchStats);
       if (sessionPt > 0) {
         addMatchToBucket(sessionPlusBucket, m, playerCount, matchStats);
       } else if (sessionPt < 0) {
@@ -478,6 +714,7 @@ export function aggregateActivity(
       sessionOrder += 1;
       sessionPt += m.gradingScore;
     } else {
+      addMatchToBucket(firstMatchBucket, m, playerCount, matchStats);
       sessionOrder = 1;
       sessionPt = m.gradingScore;
     }
@@ -487,6 +724,10 @@ export function aggregateActivity(
     const orderBucketIdx =
       sessionOrder <= DAILY_ORDER_MAX_SINGLE ? sessionOrder - 1 : DAILY_ORDER_MAX_SINGLE;
     addMatchToBucket(dailyOrderBuckets[orderBucketIdx]!, m, playerCount, matchStats);
+
+    const compactOrderIdx =
+      sessionOrder <= COMPACT_ORDER_MAX_SINGLE ? sessionOrder - 1 : COMPACT_ORDER_MAX_SINGLE;
+    addMatchToBucket(compactOrderBuckets[compactOrderIdx]!, m, playerCount, matchStats);
   }
 
   const sortedDates = [...dailyMatchCounts.keys()].sort((a, b) => a.localeCompare(b));
@@ -519,7 +760,10 @@ export function aggregateActivity(
     byHour: hourBuckets.map((b) => finalizeBucket(b, playerCount)),
     byTimeSlot: timeSlotBuckets.map((b) => finalizeBucket(b, playerCount)),
     byDailyGameOrder: dailyOrderBuckets.map((b) => finalizeBucket(b, playerCount)),
+    bySessionOrderCompact: compactOrderBuckets.map((b) => finalizeBucket(b, playerCount)),
     sessionMental: {
+      firstMatch: finalizeBucket(firstMatchBucket, playerCount),
+      continued: finalizeBucket(continuedBucket, playerCount),
       byPrevRank: prevRankBuckets.map((b, idx) => {
         const finalized = finalizeBucket(b, playerCount);
         const totalOccurrences = prevRankOccurrences[idx] ?? 0;

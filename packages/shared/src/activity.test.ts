@@ -3,6 +3,9 @@ import {
   aggregateActivity,
   DEFAULT_SESSION_GAP_MINUTES,
   estimateSessionGap,
+  evaluateAvgRankSignificance,
+  evaluateEfficiencySignificance,
+  evaluateRateSignificance,
 } from './activity.js';
 import { getJstDateParts } from './date.js';
 import type { MatchRecord, PlayerExtendedStats } from './schemas.js';
@@ -114,6 +117,9 @@ describe('aggregateActivity', () => {
     // 2戦目: s2 (1), 3戦目: s3 (1), 4戦目: s4 (1), 5戦目: s5 (1)
     // 6戦目+: s6, s7 (2)
     expect(res.byDailyGameOrder.map((b) => b.matchCount)).toEqual([5, 1, 1, 1, 1, 2]);
+    expect(res.bySessionOrderCompact.map((b) => b.matchCount)).toEqual([5, 1, 1, 4]);
+    expect(res.sessionMental.firstMatch.matchCount).toBe(5);
+    expect(res.sessionMental.continued.matchCount).toBe(6);
     expect(res.byDailyGameOrder[0]!.avgRank).toBeCloseTo((1 + 2 + 3 + 4 + 2) / 5);
     expect(res.byDailyGameOrder[5]!.avgRank).toBeCloseTo((4 + 3) / 2);
   });
@@ -331,5 +337,80 @@ describe('estimateSessionGap', () => {
     const res = aggregateActivity('pl3', matches, { sessionGapMinutes: 90 });
     expect(res.sessionGapMode).toBe('manual');
     expect(res.sessionGapMinutes).toBe(90);
+  });
+});
+
+describe('statistical significance helpers', () => {
+  it('flags statistically significant rate difference and treats small/noisy differences as neutral', () => {
+    // 1戦目(5.9%, 763局) vs 連戦(9.0%, 951局) -> independent 2標本 z検定で有意差あり (p < 0.05)
+    const sig = evaluateRateSignificance({
+      actual: 45 / 763,
+      actualN: 763,
+      reference: 86 / 951,
+      referenceN: 951,
+      mode: 'independent',
+      direction: -1,
+    });
+    expect(sig?.level).toBe('significant');
+    expect(sig?.tone).toBe('good');
+
+    // 誤差範囲の差 (7.9% vs 全体7.6%, 242局 / 1714局) -> noise & neutral
+    const noise = evaluateRateSignificance({
+      actual: 19 / 242,
+      actualN: 242,
+      reference: 131 / 1714,
+      referenceN: 1714,
+      mode: 'subset',
+      direction: -1,
+    });
+    expect(noise?.level).toBe('noise');
+    expect(noise?.tone).toBe('neutral');
+
+    // サンプル不足 (20局 < 30) -> insufficient & neutral
+    const low = evaluateRateSignificance({
+      actual: 0.3,
+      actualN: 20,
+      reference: 0.08,
+      referenceN: 500,
+      mode: 'subset',
+      direction: -1,
+    });
+    expect(low?.level).toBe('insufficient');
+    expect(low?.tone).toBe('neutral');
+  });
+
+  it('evaluates efficiency and avgRank significance consistently', () => {
+    const effSig = evaluateEfficiencySignificance({
+      gameType: 'pl3',
+      actual: 2016,
+      actualRounds: 763,
+      reference: 1253,
+      referenceRounds: 951,
+      mode: 'independent',
+    });
+    expect(effSig?.level).toBe('significant');
+    expect(effSig?.tone).toBe('good');
+
+    const effNoise = evaluateEfficiencySignificance({
+      gameType: 'pl3',
+      actual: 1182,
+      actualRounds: 439,
+      reference: 1253,
+      referenceRounds: 951,
+      mode: 'subset',
+    });
+    expect(effNoise?.level).toBe('noise');
+    expect(effNoise?.tone).toBe('neutral');
+
+    const rankSig = evaluateAvgRankSignificance({
+      gameType: 'pl3',
+      actual: 1.79,
+      actualMatches: 89,
+      reference: 2.03,
+      referenceMatches: 110,
+      mode: 'independent',
+    });
+    expect(rankSig?.level).toBe('significant');
+    expect(rankSig?.tone).toBe('good');
   });
 });

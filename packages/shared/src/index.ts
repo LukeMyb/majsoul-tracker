@@ -38,6 +38,9 @@ export {
   aggregateActivity,
   DEFAULT_SESSION_GAP_MINUTES,
   estimateSessionGap,
+  evaluateAvgRankSignificance,
+  evaluateEfficiencySignificance,
+  evaluateRateSignificance,
 } from './activity.js';
 export type {
   ActivityBucket,
@@ -48,6 +51,10 @@ export type {
   SessionGapMode,
   SessionGapResolution,
   SessionMentalSummary,
+  SignificanceComparisonMode,
+  SignificanceEvaluation,
+  SignificanceLevel,
+  SignificanceTone,
 } from './activity.js';
 
 export {
