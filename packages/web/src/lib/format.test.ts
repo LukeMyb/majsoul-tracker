@@ -8,9 +8,10 @@ describe('formatJstTime & formatMatchSeriesDateLabel', () => {
     expect(formatJstTime(unixSec)).toBe('21:05');
   });
 
-  it('appends JST HH:mm only when dateJst matches todayDateJst', () => {
+  it('appends JST HH:mm regardless of date when startTime is valid', () => {
     const unixSec = Math.floor(Date.UTC(2026, 11, 19, 12, 5, 0) / 1000);
-    expect(formatMatchSeriesDateLabel('2026-12-19', unixSec, '2026-12-19')).toBe('2026-12-19 21:05');
-    expect(formatMatchSeriesDateLabel('2026-12-18', unixSec, '2026-12-19')).toBe('2026-12-18');
+    expect(formatMatchSeriesDateLabel('2026-12-19', unixSec)).toBe('2026-12-19 21:05');
+    expect(formatMatchSeriesDateLabel('2026-12-18', unixSec)).toBe('2026-12-18 21:05');
+    expect(formatMatchSeriesDateLabel('2026-12-18', 0)).toBe('2026-12-18');
   });
 });

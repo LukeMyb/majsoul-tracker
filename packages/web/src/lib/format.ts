@@ -55,9 +55,8 @@ export function formatJstTime(unixSec: number): string {
 export function formatMatchSeriesDateLabel(
   dateJst: string,
   startTime: number,
-  todayDateJst: string,
 ): string {
-  if (dateJst === todayDateJst && Number.isFinite(startTime) && startTime > 0) {
+  if (Number.isFinite(startTime) && startTime > 0) {
     return `${dateJst} ${formatJstTime(startTime)}`;
   }
   return dateJst;
