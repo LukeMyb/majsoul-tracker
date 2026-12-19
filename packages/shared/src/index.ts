@@ -82,7 +82,9 @@ export {
   aggregateExtendedStats,
   aggregateMatches,
   aggregateOverview,
+  allocateIntegerCounts,
   diffNullable,
+  scaleExtendedStats,
 } from './aggregation.js';
 export type { BasicStatsSummary, ExtendedStatsSummary, OverviewStats } from './aggregation.js';
 

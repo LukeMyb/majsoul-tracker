@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateExtendedStats, aggregateMatches, diffNullable } from './aggregation.js';
+import {
+  aggregateExtendedStats,
+  aggregateMatches,
+  allocateIntegerCounts,
+  diffNullable,
+  scaleExtendedStats,
+} from './aggregation.js';
 import { formatLevelLabel, getLevelPtSpec } from './constants.js';
 import { extractPlayerLevel, extractPlayerResult } from './schemas.js';
 import type { PlayerExtendedStats, PlayerRecord } from './schemas.js';
@@ -291,6 +297,77 @@ describe('aggregateExtendedStats', () => {
     expect(res.dealInPointLoss).toBeCloseTo(700);
     // netPointEfficiency = (2000*10 + (-1600)*10 + 900*20) / 40 = 550
     expect(res.netPointEfficiency).toBeCloseTo(550);
+  });
+
+  it('scales partial-day counts consistently with roundCount and weighted denominators', () => {
+    const dayStats: PlayerExtendedStats = {
+      count: 45,
+      和牌率: 15 / 45,
+      放铳率: 9 / 45,
+      立直率: 7 / 45,
+      副露率: 19 / 45,
+      立直和了: 4,
+      副露和了: 9,
+      默听和了: 2,
+      放铳至立直: 5,
+      放铳至副露: 4,
+      放铳至默听: null,
+      一发率: 0.25,
+    };
+
+    const scaled = scaleExtendedStats(dayStats, 1 / 5, { minCount: 1 });
+    expect(scaled.count).toBe(9);
+
+    const singleRes = aggregateExtendedStats([scaled]);
+    expect(singleRes.roundCount).toBe(9);
+    expect(singleRes.riichiWinCount).toBe(1);
+    expect(singleRes.callWinCount).toBe(2);
+    expect(singleRes.damaWinCount).toBe(0);
+    expect(singleRes.riichiWinCount + singleRes.callWinCount + singleRes.damaWinCount).toBe(
+      Math.round(singleRes.roundCount * singleRes.winRate!),
+    );
+    expect(singleRes.dealInToRiichiCount).toBe(1);
+    expect(singleRes.dealInToCallCount).toBe(1);
+    expect(singleRes.dealInToDamaCount).toBe(0);
+    expect(
+      singleRes.dealInToRiichiCount + singleRes.dealInToCallCount + singleRes.dealInToDamaCount,
+    ).toBe(Math.round(singleRes.roundCount * singleRes.dealInRate!));
+
+    // scaledCount の丸めによる実効局数比 (10/48) と rate*roundCount が一致することを確認
+    const roundedDay: PlayerExtendedStats = {
+      count: 48,
+      放铳率: 12 / 48, // 0.25 -> 10局 * 0.25 = 2.5 -> round 3
+      放铳至立直: 4,
+      放铳至副露: 4,
+      放铳至默听: 4,
+    };
+    const roundedScaled = scaleExtendedStats(roundedDay, 1 / 5, { minCount: 1 });
+    expect(roundedScaled.count).toBe(10);
+    const roundedRes = aggregateExtendedStats([roundedScaled]);
+    expect(
+      roundedRes.dealInToRiichiCount + roundedRes.dealInToCallCount + roundedRes.dealInToDamaCount,
+    ).toBe(Math.round(roundedRes.roundCount * roundedRes.dealInRate!));
+
+    // 部分日と通常日の合算時に、部分日の立直和了ウェイトが過大にならないことを確認
+    const fullDay: PlayerExtendedStats = {
+      count: 10,
+      立直和了: 4,
+      一发率: 1.0,
+    };
+    const combined = aggregateExtendedStats([scaled, fullDay]);
+    // scaled の立直和了ウェイト = 4 * (9/45) = 0.8, fullDay = 4.0 -> (0.25*0.8 + 1.0*4.0) / 4.8 = 4.2 / 4.8 = 0.875
+    expect(combined.ippatsuRate).toBeCloseTo(4.2 / 4.8);
+    expect(combined.riichiWinCount).toBe(5);
+  });
+});
+
+describe('allocateIntegerCounts', () => {
+  it('preserves exact integers and distributes fractional counts using largest remainder', () => {
+    expect(allocateIntegerCounts([4, 9, 2])).toEqual([4, 9, 2]);
+    expect(allocateIntegerCounts([0.8, 1.8, 0.4])).toEqual([1, 2, 0]);
+    expect(allocateIntegerCounts([0.4, 0.2, 0.2])).toEqual([1, 0, 0]);
+    expect(allocateIntegerCounts([0.6, 0.6, 0.6])).toEqual([1, 1, 0]);
+    expect(allocateIntegerCounts([0.5, 0, 0.5, 0])).toEqual([1, 0, 0, 0]);
   });
 });
 

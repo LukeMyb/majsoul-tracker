@@ -65,6 +65,8 @@ export interface OverviewResponse {
   readonly basic: BasicStatsSummary;
   readonly extended: ExtendedStatsSummary;
   readonly rankPerformance: RankPerformanceSummary;
+  /** 試合数指定で同日の一部対局のみ抽出されたため、詳細スタッツが日次集計からの按分推定を含むか */
+  readonly isPartialDayEstimated?: boolean;
 }
 
 export interface BasicStatsDiff {

@@ -26,6 +26,7 @@ import {
   MODE_IDS_BY_GAME_TYPE,
   NEUTRAL_SCORE_THRESHOLD,
   parseAmaeLevelStatistics,
+  scaleExtendedStats,
 } from '@majsoul-tracker/shared';
 import type {
   AnalysisBaselineMode,
@@ -225,6 +226,7 @@ interface ResolvedPeriodData {
   readonly extendedStatsList: PlayerExtendedStats[];
   readonly resolvedFrom: string | null;
   readonly resolvedTo: string | null;
+  readonly hasPartialDayScaling: boolean;
 }
 
 function resolvePeriodData(
@@ -253,6 +255,7 @@ function resolvePeriodData(
         extendedStatsList: [],
         resolvedFrom: null,
         resolvedTo: null,
+        hasPartialDayScaling: false,
       };
     }
 
@@ -273,16 +276,15 @@ function resolvePeriodData(
 
     const dailyStats: DailyStatsRecord[] = [];
     const extendedStatsList: PlayerExtendedStats[] = [];
+    let hasPartialDayScaling = false;
     for (const d of rawDailyStats) {
       const selectedCount = selectedCountByKey.get(`${d.dateJst}#${d.modeId}`) ?? 0;
       if (selectedCount <= 0) continue;
       dailyStats.push(d);
       if (d.matchCount > 0 && selectedCount < d.matchCount) {
+        hasPartialDayScaling = true;
         const ratio = selectedCount / d.matchCount;
-        extendedStatsList.push({
-          ...d.extendedStats,
-          count: Math.round(d.extendedStats.count * ratio),
-        });
+        extendedStatsList.push(scaleExtendedStats(d.extendedStats, ratio, { minCount: 1 }));
       } else {
         extendedStatsList.push(d.extendedStats);
       }
@@ -294,6 +296,7 @@ function resolvePeriodData(
       extendedStatsList,
       resolvedFrom: minDate,
       resolvedTo: maxDate,
+      hasPartialDayScaling,
     };
   }
 
@@ -306,6 +309,7 @@ function resolvePeriodData(
     extendedStatsList: dailyStats.map((d) => d.extendedStats),
     resolvedFrom: from ?? null,
     resolvedTo: to ?? null,
+    hasPartialDayScaling: false,
   };
 }
 
@@ -1322,6 +1326,7 @@ export function createApp(deps: ServerDependencies): Hono {
       basic: overview.basic,
       extended: overview.extended,
       rankPerformance: overview.rankPerformance,
+      isPartialDayEstimated: resolved.hasPartialDayScaling,
     };
     return c.json(response);
   });
@@ -1725,16 +1730,10 @@ export function createApp(deps: ServerDependencies): Hono {
           const denom = Math.max(d.matchCount, selectedTotalByKey.get(key) ?? 0);
           if (denom <= 0) continue;
           const ratio = cnt / denom;
-          const scaledCount =
-            ratio >= 1
-              ? d.extendedStats.count
-              : Math.max(1, Math.round(d.extendedStats.count * ratio));
-          chunkExtStats.push({
-            ...d.extendedStats,
-            count: scaledCount,
-          });
-          chunkModeWeights.set(d.modeId, (chunkModeWeights.get(d.modeId) ?? 0) + scaledCount);
-          chunkRoundWeightTotal += scaledCount;
+          const scaled = scaleExtendedStats(d.extendedStats, ratio, { minCount: 1 });
+          chunkExtStats.push(scaled);
+          chunkModeWeights.set(d.modeId, (chunkModeWeights.get(d.modeId) ?? 0) + scaled.count);
+          chunkRoundWeightTotal += scaled.count;
         }
         if (chunkRoundWeightTotal === 0) {
           for (const m of chunk) {

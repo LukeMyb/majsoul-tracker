@@ -163,6 +163,80 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+/**
+ * 非負の小数カウント列を、元の合計の四捨五入値と一致するように最大剰余法（Hamilton 法）で整数配分する。
+ * すべての値がすでに整数の場合は元の値をそのまま返す。
+ */
+export function allocateIntegerCounts(rawCounts: readonly number[]): number[] {
+  const sanitized = rawCounts.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+  const totalRaw = sanitized.reduce((acc, v) => acc + v, 0);
+  const targetTotal = Math.round(totalRaw);
+  const floors = sanitized.map((v) => Math.floor(v));
+  const remainder = targetTotal - floors.reduce((acc, v) => acc + v, 0);
+
+  if (remainder <= 0) {
+    return floors;
+  }
+
+  const order = sanitized
+    .map((v, idx) => ({ idx, frac: v - floors[idx]!, raw: v }))
+    .sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.idx - b.idx);
+
+  const result = [...floors];
+  for (let i = 0; i < remainder && i < order.length; i += 1) {
+    const idx = order[i]!.idx;
+    result[idx] = (result[idx] ?? 0) + 1;
+  }
+  return result;
+}
+
+/**
+ * 日次の拡張スタッツを試合数比率（ratio）で按分する。
+ * 局数（count）だけでなく回数系フィールド（立直和了・副露和了・ダマ和了・放銃相手内訳）も同じ
+ * 実効局数比（scaledCount / origCount）で按分することで、局数×和了率／放銃率と内訳合計の整合性を保つ。
+ */
+export function scaleExtendedStats(
+  stats: PlayerExtendedStats,
+  ratio: number,
+  options?: { readonly minCount?: number },
+): PlayerExtendedStats {
+  if (!Number.isFinite(ratio) || ratio >= 1) {
+    return stats;
+  }
+  const origCount = isFiniteNumber(stats.count) && stats.count > 0 ? stats.count : 0;
+  if (origCount <= 0 || ratio <= 0) {
+    const zeroIfNumber = (v: number | null | undefined): number | null | undefined =>
+      isFiniteNumber(v) ? 0 : v;
+    return {
+      ...stats,
+      count: 0,
+      立直和了: zeroIfNumber(stats['立直和了']),
+      副露和了: zeroIfNumber(stats['副露和了']),
+      默听和了: zeroIfNumber(stats['默听和了']),
+      放铳至立直: zeroIfNumber(stats['放铳至立直']),
+      放铳至副露: zeroIfNumber(stats['放铳至副露']),
+      放铳至默听: zeroIfNumber(stats['放铳至默听']),
+    };
+  }
+
+  const minCount = options?.minCount ?? 0;
+  const scaledCount = Math.max(minCount, Math.round(origCount * ratio));
+  const effectiveRatio = scaledCount / origCount;
+  const scaleCount = (v: number | null | undefined): number | null | undefined =>
+    isFiniteNumber(v) ? v * effectiveRatio : v;
+
+  return {
+    ...stats,
+    count: scaledCount,
+    立直和了: scaleCount(stats['立直和了']),
+    副露和了: scaleCount(stats['副露和了']),
+    默听和了: scaleCount(stats['默听和了']),
+    放铳至立直: scaleCount(stats['放铳至立直']),
+    放铳至副露: scaleCount(stats['放铳至副露']),
+    放铳至默听: scaleCount(stats['放铳至默听']),
+  };
+}
+
 interface WeightedAccumulator {
   weightedSum: number;
   weightSum: number;
@@ -396,8 +470,19 @@ export function aggregateExtendedStats(
     }
   }
 
+  const [riichiWinInt = 0, callWinInt = 0, damaWinInt = 0] = allocateIntegerCounts([
+    riichiWinCount,
+    callWinCount,
+    damaWinCount,
+  ]);
+  const [dealInToRiichiInt = 0, dealInToCallInt = 0, dealInToDamaInt = 0] = allocateIntegerCounts([
+    dealInToRiichiCount,
+    dealInToCallCount,
+    dealInToDamaCount,
+  ]);
+
   return {
-    roundCount,
+    roundCount: Math.round(roundCount),
     winRate: finalizeWeighted(winRate),
     dealInRate: finalizeWeighted(dealInRate),
     callRate: finalizeWeighted(callRate),
@@ -439,12 +524,12 @@ export function aggregateExtendedStats(
     callDrawRate: finalizeWeighted(callDrawRate),
     drawTenpaiRate: finalizeWeighted(drawTenpaiRate),
     avgBlownScore: finalizeWeighted(avgBlownScore),
-    riichiWinCount,
-    callWinCount,
-    damaWinCount,
-    dealInToRiichiCount,
-    dealInToCallCount,
-    dealInToDamaCount,
+    riichiWinCount: riichiWinInt,
+    callWinCount: callWinInt,
+    damaWinCount: damaWinInt,
+    dealInToRiichiCount: dealInToRiichiInt,
+    dealInToCallCount: dealInToCallInt,
+    dealInToDamaCount: dealInToDamaInt,
     maxRepeatDealer,
     maxHan,
   };

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { EChartsCoreOption } from 'echarts';
 import {
+  allocateIntegerCounts,
   computeRankTopPercent,
   formatLevelLabel,
   formatTopPercent,
@@ -1144,20 +1145,26 @@ export function DashboardView({
       };
     }
 
-    const riichiTotalCount = Math.round(estDealIns * ext.dealInWhileRiichiRate);
+    const riichiRate = Math.min(1, Math.max(0, ext.dealInWhileRiichiRate));
+    const callRate = Math.min(1 - riichiRate, Math.max(0, ext.dealInWhileCallRate));
+    const menzenRate = Math.max(0, 1 - riichiRate - callRate);
     const nonInstantRatio =
       ext.riichiDealInRate !== null &&
       ext.riichiDealInRate > 0 &&
       ext.riichiNonInstantDealInRate !== null
         ? Math.min(1, Math.max(0, ext.riichiNonInstantDealInRate / ext.riichiDealInRate))
         : 0;
-    const riichiNonInstantCount = Math.round(riichiTotalCount * nonInstantRatio);
-    const riichiInstantCount = Math.max(0, riichiTotalCount - riichiNonInstantCount);
-    const callCount = Math.round(estDealIns * ext.dealInWhileCallRate);
-    const menzenCount = Math.max(
-      0,
-      estDealIns - riichiInstantCount - riichiNonInstantCount - callCount,
-    );
+    const [
+      riichiInstantCount = 0,
+      riichiNonInstantCount = 0,
+      callCount = 0,
+      menzenCount = 0,
+    ] = allocateIntegerCounts([
+      estDealIns * riichiRate * (1 - nonInstantRatio),
+      estDealIns * riichiRate * nonInstantRatio,
+      estDealIns * callRate,
+      estDealIns * menzenRate,
+    ]);
 
     const slices: readonly BreakdownSlice[] = [
       { label: '立直（宣言牌）', count: riichiInstantCount, color: BREAKDOWN_COLORS.riichiInstant },
@@ -1227,6 +1234,12 @@ export function DashboardView({
             </span>
           </div>
         </div>
+
+        {overview?.isPartialDayEstimated && (
+          <p className="mb-3 text-[11px] text-slate-400">
+            ※ 試合数指定に同日の一部対局のみ含まれるため、局数・和了率・内訳などの詳細スタッツは日次集計を試合数比で按分した推定値です。
+          </p>
+        )}
 
         {/* KPI カード群 */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-6">

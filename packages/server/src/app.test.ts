@@ -1690,4 +1690,108 @@ describe('server REST API', () => {
       rmSync(tempWorkspace, { recursive: true, force: true });
     }
   });
+
+  it('scales win/deal-in breakdown counts consistently when recent=1 selects a subset of same-day matches', async () => {
+    const app = makeApp();
+
+    // 2026-12-19 に四麻 (mode=9) を 5 戦・45 局打ったデータを投入
+    repo.upsertMatches(
+      Array.from({ length: 5 }, (_, i) => ({
+        uuid: `pl4-d19-${i + 1}`,
+        gameType: 'pl4' as const,
+        startTime: 1797650000 + i * 2000,
+        endTime: 1797651200 + i * 2000,
+        dateJst: '2026-12-19',
+        modeId: 9 as const,
+        rank: i === 4 ? 4 : 1,
+        score: i === 4 ? 12700 : 40000,
+        gradingScore: i === 4 ? -127 : 100,
+        rawJson: JSON.stringify({
+          players: [{ accountId: 106886568, level: 10302 }],
+        }),
+      })),
+    );
+    repo.upsertDailyStats({
+      gameType: 'pl4',
+      dateJst: '2026-12-19',
+      modeId: 9,
+      matchCount: 5,
+      roundCount: 45,
+      statsJson: JSON.stringify({
+        count: 5,
+        rank_rates: [0.8, 0, 0, 0.2],
+        rank_avg_score: [40000, null, null, 12700],
+        avg_rank: 1.6,
+        negative_rate: 0,
+        id: 106886568,
+      }),
+      extendedStatsJson: JSON.stringify({
+        count: 45,
+        和牌率: 15 / 45,
+        放铳率: 9 / 45,
+        立直率: 7 / 45,
+        副露率: 19 / 45,
+        立直和了: 4,
+        副露和了: 9,
+        默听和了: 2,
+        放铳至立直: 5,
+        放铳至副露: 4,
+        放铳至默听: null,
+        放铳时立直率: 2 / 9,
+        放铳时副露率: 2 / 9,
+        立直后和牌率: 4 / 7,
+        立直后放铳率: 2 / 7,
+        立直后非瞬间放铳率: 2 / 7,
+        一发率: 0.25,
+        里宝率: null,
+      }),
+      updatedAt: '2026-12-19T12:00:00.000Z',
+    });
+
+    // 直近 1 戦: 9 局に按分され、和了内訳計 3 回・放銃相手内訳計 2 回で整合する
+    const recent1Res = await app.request('/api/overview?gameType=pl4&recent=1');
+    expect(recent1Res.status).toBe(200);
+    const recent1 = (await recent1Res.json()) as OverviewResponse;
+    expect(recent1.isPartialDayEstimated).toBe(true);
+    expect(recent1.basic.matchCount).toBe(1);
+    expect(recent1.extended.roundCount).toBe(9);
+    expect(recent1.extended.riichiWinCount).toBe(1);
+    expect(recent1.extended.callWinCount).toBe(2);
+    expect(recent1.extended.damaWinCount).toBe(0);
+    expect(
+      recent1.extended.riichiWinCount +
+        recent1.extended.callWinCount +
+        recent1.extended.damaWinCount,
+    ).toBe(Math.round(recent1.extended.roundCount * recent1.extended.winRate!));
+    expect(recent1.extended.dealInToRiichiCount).toBe(1);
+    expect(recent1.extended.dealInToCallCount).toBe(1);
+    expect(recent1.extended.dealInToDamaCount).toBe(0);
+    expect(
+      recent1.extended.dealInToRiichiCount +
+        recent1.extended.dealInToCallCount +
+        recent1.extended.dealInToDamaCount,
+    ).toBe(Math.round(recent1.extended.roundCount * recent1.extended.dealInRate!));
+
+    // 直近 5 戦（当日全戦）では按分不要で元の整数回数のまま
+    const recent5Res = await app.request('/api/overview?gameType=pl4&recent=5');
+    expect(recent5Res.status).toBe(200);
+    const recent5 = (await recent5Res.json()) as OverviewResponse;
+    expect(recent5.isPartialDayEstimated).toBe(false);
+    expect(recent5.extended.roundCount).toBe(45);
+    expect(recent5.extended.riichiWinCount).toBe(4);
+    expect(recent5.extended.callWinCount).toBe(9);
+    expect(recent5.extended.damaWinCount).toBe(2);
+    expect(recent5.extended.dealInToRiichiCount).toBe(5);
+    expect(recent5.extended.dealInToCallCount).toBe(4);
+    expect(recent5.extended.dealInToDamaCount).toBe(0);
+
+    // luck-skill でも recent=1 の立直和了サンプル数が 4 ではなく 1 に按分される
+    const lsRes = await app.request('/api/luck-skill?gameType=pl4&recent=1&baseline=room');
+    expect(lsRes.status).toBe(200);
+    const lsBody = (await lsRes.json()) as LuckSkillResponse;
+    const ippatsu = lsBody.summary.luckFactors.find((f) => f.id === 'ippatsuRate');
+    const uraDora = lsBody.summary.luckFactors.find((f) => f.id === 'uraDoraRate');
+    expect(ippatsu?.sampleSize).toBe(1);
+    expect(uraDora?.sampleSize).toBe(1);
+  });
 });
