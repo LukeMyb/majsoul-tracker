@@ -248,6 +248,8 @@ describe('server REST API', () => {
     expect(dayBody.activity.byHour).toHaveLength(24);
     expect(dayBody.activity.byTimeSlot).toHaveLength(4);
     expect(dayBody.activity.byDailyGameOrder).toHaveLength(6);
+    expect(dayBody.activity.overall.matchCount).toBe(2);
+    expect(dayBody.activity.overall.roundCount).toBe(20);
 
     const monthRes = await app.request('/api/trends?gameType=pl3&granularity=month');
     expect(monthRes.status).toBe(200);
@@ -255,6 +257,58 @@ describe('server REST API', () => {
     expect(monthBody.points).toHaveLength(1);
     expect(monthBody.points[0]?.bucket).toBe('2026-11');
     expect(monthBody.points[0]?.rankCounts).toEqual([1, 0, 1]);
+  });
+
+  it('GET /api/trends hydrates activity buckets with match_stats (nonRiichiDealInRate and netPointEfficiency)', async () => {
+    repo.upsertMatchStats({
+      uuid: 'u1',
+      gameType: 'pl3',
+      dateJst: '2026-11-01',
+      modeId: 24,
+      roundCount: 10,
+      extendedStatsJson: JSON.stringify({
+        count: 10,
+        和牌率: 0.4,
+        放铳率: 0.2,
+        放铳时立直率: 0.5,
+        净打点效率: 1500,
+        打点效率: 2500,
+        铳点损失: 1000,
+        立直率: 0.3,
+        副露率: 0.2,
+      }),
+      updatedAt: '2026-11-01T12:00:00.000Z',
+    });
+    repo.upsertMatchStats({
+      uuid: 'u2',
+      gameType: 'pl3',
+      dateJst: '2026-11-10',
+      modeId: 24,
+      roundCount: 10,
+      extendedStatsJson: JSON.stringify({
+        count: 10,
+        和牌率: 0.2,
+        放铳率: 0.3,
+        放铳时立直率: null,
+        净打点效率: -500,
+        打点效率: 1000,
+        铳点损失: 1500,
+        立直率: 0.2,
+        副露率: 0.4,
+      }),
+      updatedAt: '2026-11-10T12:00:00.000Z',
+    });
+
+    const app = makeApp();
+    const res = await app.request('/api/trends?gameType=pl3&granularity=day');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as TrendsResponse;
+    // overall: 20局、非立直放銃 = 1 + 3 = 4回 -> 20%、調整打点効率 = (1500 - 500) / 2 = 500
+    expect(body.activity.overall.roundCount).toBe(20);
+    expect(body.activity.overall.nonRiichiDealInRate).toBeCloseTo(0.2);
+    expect(body.activity.overall.netPointEfficiency).toBeCloseTo(500);
+    expect(body.activity.byDailyGameOrder[0]?.nonRiichiDealInRate).toBeCloseTo(0.2);
+    expect(body.activity.byDailyGameOrder[0]?.netPointEfficiency).toBeCloseTo(500);
   });
 
   it('GET /api/matches returns paged items with paifuUrl and ascending series', async () => {

@@ -5,7 +5,7 @@ import {
   estimateSessionGap,
 } from './activity.js';
 import { getJstDateParts } from './date.js';
-import type { MatchRecord } from './schemas.js';
+import type { MatchRecord, PlayerExtendedStats } from './schemas.js';
 
 function jstUnixSec(dateJst: string, hour: number, minute = 0): number {
   const [y, m, d] = dateJst.split('-').map(Number);
@@ -176,6 +176,105 @@ describe('aggregateActivity', () => {
     expect(minus.matchCount).toBe(1);
     expect(minus.avgRank).toBeCloseTo(1);
     expect(minus.bustRate).toBeCloseTo(0);
+  });
+
+  it('aggregates match-level non-riichi deal-in rate and net point efficiency across buckets and overall', () => {
+    const matches: MatchRecord[] = [
+      // 20:00 (1戦目): 10局、放銃2回うち立直時放銃1回 -> 非立直放銃1回 (10%)、調整打点効率 +800
+      makeMatch('st1', '2026-05-04', 20, 1, 100, { gameType: 'pl3', minute: 0 }),
+      // 20:30 (2戦目, 1着後続行): 10局、無放銃 (null) -> 非立直放銃0回 (0%)、打点効率 +1200 / 銃点損失 null -> 調整打点効率 +1200
+      makeMatch('st2', '2026-05-04', 20, 2, 0, { gameType: 'pl3', minute: 30 }),
+      // 01:00翌日 (1戦目, 深夜): 10局、放銃3回うち立直時放銃null(0回) -> 非立直放銃3回 (30%)、調整打点効率 -400
+      makeMatch('st3', '2026-05-05', 1, 3, -100, { gameType: 'pl3', minute: 0 }),
+    ];
+
+    const statsMap = new Map<string, PlayerExtendedStats>([
+      [
+        'st1',
+        {
+          count: 10,
+          和牌率: 0.3,
+          放铳率: 0.2,
+          放铳时立直率: 0.5,
+          打点效率: 2000,
+          铳点损失: 1200,
+          净打点效率: 800,
+          平均打点: 6667,
+          平均铳点: 6000,
+          立直率: 0.2,
+          副露率: 0.3,
+          副露后放铳率: 0.1,
+        },
+      ],
+      [
+        'st2',
+        {
+          count: 10,
+          和牌率: 0.2,
+          放铳率: null,
+          放铳时立直率: null,
+          打点效率: 1200,
+          铳点损失: null,
+          净打点效率: null,
+          平均打点: 6000,
+          平均铳点: null,
+          立直率: 0.1,
+          副露率: 0.4,
+          副露后放铳率: null,
+        },
+      ],
+      [
+        'st3',
+        {
+          count: 10,
+          和牌率: 0.1,
+          放铳率: 0.3,
+          放铳时立直率: null,
+          打点效率: 600,
+          铳点损失: 1000,
+          净打点效率: -400,
+          平均打点: 6000,
+          平均铳点: 3333,
+          立直率: 0.2,
+          副露率: 0.5,
+          副露后放铳率: 0.4,
+        },
+      ],
+    ]);
+
+    const res = aggregateActivity('pl3', matches, {
+      sessionGapMinutes: 60,
+      matchStatsByUuid: statsMap,
+    });
+
+    // overall: 30局、非立直放銃 = 1 + 0 + 3 = 4回 -> 4/30
+    expect(res.overall.statsMatchCount).toBe(3);
+    expect(res.overall.roundCount).toBe(30);
+    expect(res.overall.nonRiichiDealInRate).toBeCloseTo(4 / 30);
+    expect(res.overall.netPointEfficiency).toBeCloseTo((800 + 1200 - 400) / 3);
+    expect(res.overall.winRate).toBeCloseTo(0.2);
+    expect(res.overall.callRate).toBeCloseTo(0.4);
+
+    // 2戦目 (st2のみ、無放銃) -> nonRiichiDealInRate は null ではなく 0 になる
+    const order2 = res.byDailyGameOrder[1]!;
+    expect(order2.statsMatchCount).toBe(1);
+    expect(order2.roundCount).toBe(10);
+    expect(order2.nonRiichiDealInRate).toBe(0);
+    expect(order2.netPointEfficiency).toBeCloseTo(1200);
+
+    // 時間帯: 深夜 (st3) と 夜 (st1 + st2)
+    const lateNight = res.byTimeSlot[0]!;
+    expect(lateNight.nonRiichiDealInRate).toBeCloseTo(0.3);
+    expect(lateNight.netPointEfficiency).toBeCloseTo(-400);
+
+    const evening = res.byTimeSlot[3]!;
+    expect(evening.nonRiichiDealInRate).toBeCloseTo(1 / 20);
+    expect(evening.netPointEfficiency).toBeCloseTo(1000);
+
+    // 前戦1着後の続行 (st2)
+    const after1 = res.sessionMental.byPrevRank[0]!;
+    expect(after1.nonRiichiDealInRate).toBe(0);
+    expect(after1.netPointEfficiency).toBeCloseTo(1200);
   });
 });
 

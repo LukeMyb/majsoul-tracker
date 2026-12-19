@@ -1580,16 +1580,50 @@ export function createApp(deps: ServerDependencies): Hono {
     }
     const granularity: TrendGranularity = rawGranularity;
 
-    const resolved = dbManager.withPlayerRepo(pid.value, (repo) =>
-      resolvePeriodData(repo, {
+    const { resolved, activityMatchStatsByUuid } = dbManager.withPlayerRepo(pid.value, (repo) => {
+      const resData = resolvePeriodData(repo, {
         gameType: gt.value,
         from: from.value,
         to: to.value,
         recent: recent.value,
         skip: skip.value,
         modeIds: modes.value,
-      }),
-    );
+      });
+
+      const matchStatsMap = new Map<string, PlayerExtendedStats>();
+      if (resData.ascMatches.length > 0) {
+        const fetched = repo.queryMatchStatsByUuids(resData.ascMatches.map((m) => m.uuid));
+        for (const [uuid, rec] of fetched.entries()) {
+          matchStatsMap.set(uuid, rec.extendedStats);
+        }
+
+        // match_stats 未取得の試合でも、同日同卓が1戦のみ＆daily_statsが1戦分なら補完する
+        const dailyByKey = new Map<string, DailyStatsRecord>();
+        for (const d of resData.dailyStats) {
+          dailyByKey.set(`${d.dateJst}#${d.modeId}`, d);
+        }
+        const matchCountByKey = new Map<string, number>();
+        for (const m of resData.ascMatches) {
+          const key = `${m.dateJst}#${m.modeId}`;
+          matchCountByKey.set(key, (matchCountByKey.get(key) ?? 0) + 1);
+        }
+        for (const m of resData.ascMatches) {
+          if (matchStatsMap.has(m.uuid)) continue;
+          const key = `${m.dateJst}#${m.modeId}`;
+          const daily = dailyByKey.get(key);
+          if (
+            daily &&
+            daily.matchCount === 1 &&
+            daily.roundCount > 0 &&
+            (matchCountByKey.get(key) ?? 0) === 1
+          ) {
+            matchStatsMap.set(m.uuid, daily.extendedStats);
+          }
+        }
+      }
+
+      return { resolved: resData, activityMatchStatsByUuid: matchStatsMap };
+    });
 
     const bucketMap = new Map<
       string,
@@ -1641,7 +1675,9 @@ export function createApp(deps: ServerDependencies): Hono {
       };
     });
 
-    const activity = aggregateActivity(gt.value, resolved.ascMatches);
+    const activity = aggregateActivity(gt.value, resolved.ascMatches, {
+      matchStatsByUuid: activityMatchStatsByUuid,
+    });
 
     const response: TrendsResponse = {
       gameType: gt.value,

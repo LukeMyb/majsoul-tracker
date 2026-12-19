@@ -1,7 +1,8 @@
+import { aggregateExtendedStats } from './aggregation.js';
 import { GAME_TYPE_META } from './constants.js';
 import type { GameType } from './constants.js';
 import { getJstDateParts } from './date.js';
-import type { MatchRecord } from './schemas.js';
+import type { MatchRecord, PlayerExtendedStats } from './schemas.js';
 
 export interface ActivityBucket {
   readonly key: string;
@@ -16,6 +17,30 @@ export interface ActivityBucket {
   readonly bustRate: number | null;
   readonly totalGradingScore: number;
   readonly avgGradingScore: number | null;
+  /** 試合単位の拡張スタッツ（match_stats）が紐づいた試合数 */
+  readonly statsMatchCount: number;
+  /** 試合単位スタッツの合計局数 */
+  readonly roundCount: number;
+  /** 非立直放銃率（降りられる局面での放銃率） */
+  readonly nonRiichiDealInRate: number | null;
+  /** 調整打点効率（打点効率 − 銃点損失） */
+  readonly netPointEfficiency: number | null;
+  /** 打点効率（1局あたり和了収入） */
+  readonly avgPointEfficiency: number | null;
+  /** 銃点損失（1局あたり放銃損失） */
+  readonly dealInPointLoss: number | null;
+  /** 和了率 */
+  readonly winRate: number | null;
+  /** 平均打点 */
+  readonly avgWinScore: number | null;
+  /** 平均放銃点 */
+  readonly avgDealInScore: number | null;
+  /** 立直率 */
+  readonly riichiRate: number | null;
+  /** 副露率 */
+  readonly callRate: number | null;
+  /** 副露後放銃率 */
+  readonly callDealInRate: number | null;
 }
 
 export interface PostRankBucket extends ActivityBucket {
@@ -60,6 +85,8 @@ export interface SessionGapResolution {
 
 export interface ActivitySummary {
   readonly summary: ActivityKpiSummary;
+  /** 対象期間全体の基準スタッツ（平常時との差分・基準線表示用） */
+  readonly overall: ActivityBucket;
   /** 連戦セッション判定の最大間隔（分） */
   readonly sessionGapMinutes: number;
   /** 閾値の決定方式（auto: 期間データから自動判定 / fallback: サンプル少のため既定値 / manual: 明示指定） */
@@ -79,6 +106,8 @@ export interface ActivitySummary {
 export interface AggregateActivityOptions {
   /** 前の対局終了から次の対局開始までの間隔がこの分数以内なら連戦としてカウント（未指定時は期間データから自動判定） */
   readonly sessionGapMinutes?: number;
+  /** 試合UUID -> 試合単位の拡張スタッツ（match_stats） */
+  readonly matchStatsByUuid?: ReadonlyMap<string, PlayerExtendedStats>;
 }
 
 const WEEKDAY_SPECS: readonly {
@@ -126,6 +155,7 @@ interface MutableBucket {
   readonly rankCounts: number[];
   bustCount: number;
   totalGradingScore: number;
+  readonly statsList: PlayerExtendedStats[];
 }
 
 function createMutableBucket(key: string, label: string, playerCount: number): MutableBucket {
@@ -137,10 +167,16 @@ function createMutableBucket(key: string, label: string, playerCount: number): M
     rankCounts: Array.from({ length: playerCount }, () => 0),
     bustCount: 0,
     totalGradingScore: 0,
+    statsList: [],
   };
 }
 
-function addMatchToBucket(bucket: MutableBucket, match: MatchRecord, playerCount: number): void {
+function addMatchToBucket(
+  bucket: MutableBucket,
+  match: MatchRecord,
+  playerCount: number,
+  matchStats?: PlayerExtendedStats,
+): void {
   bucket.matchCount += 1;
   bucket.rankSum += match.rank;
   bucket.totalGradingScore += match.gradingScore;
@@ -150,6 +186,25 @@ function addMatchToBucket(bucket: MutableBucket, match: MatchRecord, playerCount
   if (match.rank >= 1 && match.rank <= playerCount) {
     bucket.rankCounts[match.rank - 1] = (bucket.rankCounts[match.rank - 1] ?? 0) + 1;
   }
+  if (matchStats && Number.isFinite(matchStats.count) && matchStats.count > 0) {
+    bucket.statsList.push(matchStats);
+  }
+}
+
+function computeBucketNonRiichiDealInRate(
+  dealInRate: number | null,
+  dealInWhileRiichiRate: number | null,
+): number | null {
+  if (dealInRate === null || !Number.isFinite(dealInRate)) {
+    return null;
+  }
+  if (dealInRate <= 0) {
+    return 0;
+  }
+  if (dealInWhileRiichiRate === null || !Number.isFinite(dealInWhileRiichiRate)) {
+    return dealInRate;
+  }
+  return Math.max(0, dealInRate * (1 - dealInWhileRiichiRate));
 }
 
 function finalizeBucket(bucket: MutableBucket, playerCount: number): ActivityBucket {
@@ -168,10 +223,28 @@ function finalizeBucket(bucket: MutableBucket, playerCount: number): ActivityBuc
       bustRate: null,
       totalGradingScore: 0,
       avgGradingScore: null,
+      statsMatchCount: 0,
+      roundCount: 0,
+      nonRiichiDealInRate: null,
+      netPointEfficiency: null,
+      avgPointEfficiency: null,
+      dealInPointLoss: null,
+      winRate: null,
+      avgWinScore: null,
+      avgDealInScore: null,
+      riichiRate: null,
+      callRate: null,
+      callDealInRate: null,
     };
   }
   const topCount = bucket.rankCounts[0] ?? 0;
   const lastCount = bucket.rankCounts[playerCount - 1] ?? 0;
+  const statsMatchCount = bucket.statsList.length;
+  const ext = statsMatchCount > 0 ? aggregateExtendedStats(bucket.statsList) : null;
+  const nonRiichiDealInRate = ext
+    ? computeBucketNonRiichiDealInRate(ext.dealInRate, ext.dealInWhileRiichiRate)
+    : null;
+
   return {
     key: bucket.key,
     label: bucket.label,
@@ -185,6 +258,18 @@ function finalizeBucket(bucket: MutableBucket, playerCount: number): ActivityBuc
     bustRate: bucket.bustCount / n,
     totalGradingScore: bucket.totalGradingScore,
     avgGradingScore: bucket.totalGradingScore / n,
+    statsMatchCount,
+    roundCount: ext?.roundCount ?? 0,
+    nonRiichiDealInRate,
+    netPointEfficiency: ext?.netPointEfficiency ?? null,
+    avgPointEfficiency: ext?.avgPointEfficiency ?? null,
+    dealInPointLoss: ext?.dealInPointLoss ?? null,
+    winRate: ext?.winRate ?? null,
+    avgWinScore: ext?.avgWinScore ?? null,
+    avgDealInScore: ext?.avgDealInScore ?? null,
+    riichiRate: ext?.riichiRate ?? null,
+    callRate: ext?.callRate ?? null,
+    callDealInRate: ext?.callDealInRate ?? null,
   };
 }
 
@@ -315,6 +400,9 @@ export function aggregateActivity(
   const sessionGapMinutes = gapResolution.minutes;
   const sessionGapMs = sessionGapMinutes * 60 * 1000;
 
+  const matchStatsByUuid = options.matchStatsByUuid;
+  const overallBucket = createMutableBucket('overall', '全体平均', playerCount);
+
   const weekdayBuckets = WEEKDAY_SPECS.map((s) =>
     createMutableBucket(s.key, s.label, playerCount),
   );
@@ -350,17 +438,20 @@ export function aggregateActivity(
   let sessionPt = 0;
 
   for (const m of sortedMatches) {
+    const matchStats = matchStatsByUuid?.get(m.uuid);
+    addMatchToBucket(overallBucket, m, playerCount, matchStats);
+
     const jst = getJstDateParts(m.startTime);
     const weekdayIdx = weekdayIndexByJsDay.get(jst.dayOfWeek) ?? 0;
-    addMatchToBucket(weekdayBuckets[weekdayIdx]!, m, playerCount);
+    addMatchToBucket(weekdayBuckets[weekdayIdx]!, m, playerCount, matchStats);
 
     const hourBucket = hourBuckets[jst.hour];
     if (hourBucket) {
-      addMatchToBucket(hourBucket, m, playerCount);
+      addMatchToBucket(hourBucket, m, playerCount, matchStats);
     }
 
     const slotIdx = getTimeSlotIndex(jst.hour);
-    addMatchToBucket(timeSlotBuckets[slotIdx]!, m, playerCount);
+    addMatchToBucket(timeSlotBuckets[slotIdx]!, m, playerCount, matchStats);
 
     // 稼働日ごとの対局数カウント
     const dayKey = m.dateJst || jst.dateJst;
@@ -374,15 +465,15 @@ export function aggregateActivity(
     if (prevRank !== null && prevRank >= 1 && prevRank <= playerCount) {
       prevRankOccurrences[prevRank - 1] = (prevRankOccurrences[prevRank - 1] ?? 0) + 1;
       if (isContinued) {
-        addMatchToBucket(prevRankBuckets[prevRank - 1]!, m, playerCount);
+        addMatchToBucket(prevRankBuckets[prevRank - 1]!, m, playerCount, matchStats);
       }
     }
 
     if (isContinued) {
       if (sessionPt > 0) {
-        addMatchToBucket(sessionPlusBucket, m, playerCount);
+        addMatchToBucket(sessionPlusBucket, m, playerCount, matchStats);
       } else if (sessionPt < 0) {
-        addMatchToBucket(sessionMinusBucket, m, playerCount);
+        addMatchToBucket(sessionMinusBucket, m, playerCount, matchStats);
       }
       sessionOrder += 1;
       sessionPt += m.gradingScore;
@@ -395,7 +486,7 @@ export function aggregateActivity(
 
     const orderBucketIdx =
       sessionOrder <= DAILY_ORDER_MAX_SINGLE ? sessionOrder - 1 : DAILY_ORDER_MAX_SINGLE;
-    addMatchToBucket(dailyOrderBuckets[orderBucketIdx]!, m, playerCount);
+    addMatchToBucket(dailyOrderBuckets[orderBucketIdx]!, m, playerCount, matchStats);
   }
 
   const sortedDates = [...dailyMatchCounts.keys()].sort((a, b) => a.localeCompare(b));
@@ -421,6 +512,7 @@ export function aggregateActivity(
       maxMatchesDate,
       longestStreakDays: computeLongestStreakDays(sortedDates),
     },
+    overall: finalizeBucket(overallBucket, playerCount),
     sessionGapMinutes,
     sessionGapMode: gapResolution.mode,
     byWeekday: weekdayBuckets.map((b) => finalizeBucket(b, playerCount)),
