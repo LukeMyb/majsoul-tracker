@@ -29,11 +29,11 @@ const parseConditionMetric = createEnumParser([
   'lastRate',
   'avgRank',
 ] as const);
-const parseMentalViewMode = createEnumParser(['content', 'rank'] as const);
+const parseCardViewMode = createEnumParser(['content', 'rank'] as const);
 
 type OverlayMetric = 'avgRank' | 'pt';
 type ConditionMetric = 'dealInEfficiency' | 'winDealIn' | 'lastRate' | 'avgRank';
-type MentalViewMode = 'content' | 'rank';
+type CardViewMode = 'content' | 'rank';
 
 const CONDITION_METRIC_OPTIONS: readonly { readonly id: ConditionMetric; readonly label: string }[] =
   [
@@ -43,7 +43,6 @@ const CONDITION_METRIC_OPTIONS: readonly { readonly id: ConditionMetric; readonl
     { id: 'avgRank', label: '平均順位' },
   ];
 
-const MIN_SAMPLE_FOR_INSIGHT = 10;
 const LOW_SAMPLE_THRESHOLD = 5;
 const LOW_ROUND_THRESHOLD = 30;
 const RATE_DIFF_DEADBAND = 0.005;
@@ -261,7 +260,6 @@ function buildConditionChartOption(params: {
   readonly barColor: string;
   readonly lineColor: string;
   readonly metric: ConditionMetric;
-  readonly rotateLabels?: boolean;
   readonly showMatchCountInLabel?: boolean;
 }): EChartsCoreOption {
   const {
@@ -272,7 +270,6 @@ function buildConditionChartOption(params: {
     barColor,
     lineColor,
     metric,
-    rotateLabels = false,
     showMatchCountInLabel = false,
   } = params;
 
@@ -305,7 +302,6 @@ function buildConditionChartOption(params: {
       color: '#94a3b8',
       fontSize: 11,
       interval: 0,
-      rotate: rotateLabels ? 30 : 0,
       lineHeight: 15,
     },
   };
@@ -383,7 +379,7 @@ function buildConditionChartOption(params: {
         left: 50,
         right: 54,
         top: 42,
-        bottom: rotateLabels ? 38 : showMatchCountInLabel ? 42 : 30,
+        bottom: showMatchCountInLabel ? 42 : 30,
       },
       xAxis: baseXAxis,
       yAxis: [
@@ -469,7 +465,7 @@ function buildConditionChartOption(params: {
         left: 48,
         right: 46,
         top: 42,
-        bottom: rotateLabels ? 38 : showMatchCountInLabel ? 42 : 30,
+        bottom: showMatchCountInLabel ? 42 : 30,
       },
       xAxis: baseXAxis,
       yAxis: [
@@ -622,7 +618,7 @@ function buildConditionChartOption(params: {
       left: 48,
       right: 46,
       top: 42,
-      bottom: rotateLabels ? 38 : showMatchCountInLabel ? 42 : 30,
+      bottom: showMatchCountInLabel ? 42 : 30,
     },
     xAxis: baseXAxis,
     yAxis: [
@@ -741,22 +737,16 @@ export function TrendsView({
     parseOverlayMetric,
     { fallbackKey: 'trends.overlayMetric' },
   );
-  const [hourMetric, setHourMetric] = usePersistedState<ConditionMetric>(
-    scopedStorageKey('trends.hourMetric.v1', storageScopeKey),
-    'dealInEfficiency',
-    parseConditionMetric,
-    { fallbackKey: 'trends.hourMetric.v1' },
-  );
   const [orderMetric, setOrderMetric] = usePersistedState<ConditionMetric>(
     scopedStorageKey('trends.orderMetric.v3', storageScopeKey),
     'dealInEfficiency',
     parseConditionMetric,
     { fallbackKey: 'trends.orderMetric.v3' },
   );
-  const [mentalViewMode, setMentalViewMode] = usePersistedState<MentalViewMode>(
+  const [mentalViewMode, setMentalViewMode] = usePersistedState<CardViewMode>(
     scopedStorageKey('trends.mentalViewMode.v1', storageScopeKey),
     'content',
-    parseMentalViewMode,
+    parseCardViewMode,
     { fallbackKey: 'trends.mentalViewMode.v1' },
   );
   const [data, setData] = useState<TrendsResponse | null>(null);
@@ -796,11 +786,9 @@ export function TrendsView({
   const overall = data?.activity.overall;
   const effDeadband = getEfficiencyDeadband(meta.playerCount);
 
-  const { volumeOption, hourOption, dailyOrderOption, slotHighlights } = useMemo<{
+  const { volumeOption, dailyOrderOption } = useMemo<{
     volumeOption: EChartsCoreOption;
-    hourOption: EChartsCoreOption;
     dailyOrderOption: EChartsCoreOption;
-    slotHighlights: { bestKey: string | null; worstKey: string | null };
   }>(() => {
     const points = data?.points ?? [];
     const buckets = points.map((p) => p.bucket);
@@ -965,17 +953,6 @@ export function TrendsView({
     };
 
     const activity = data?.activity;
-    const hourOpt = buildConditionChartOption({
-      buckets: activity?.byHour ?? [],
-      overall: activity?.overall,
-      playerCount: meta.playerCount,
-      baseAvgRank: meta.baseAvgRank,
-      barColor: 'rgba(56, 189, 248, 0.34)',
-      lineColor: '#38bdf8',
-      metric: hourMetric,
-      rotateLabels: true,
-    });
-
     const dailyOrderOpt = buildConditionChartOption({
       buckets: activity?.byDailyGameOrder ?? [],
       overall: activity?.overall,
@@ -987,76 +964,24 @@ export function TrendsView({
       showMatchCountInLabel: true,
     });
 
-    // 時間帯ブロック（深夜/朝/昼/夜）の好調・注意ハイライト判定（10戦以上の区分が2つ以上ある場合）
-    const isContentHourMode = hourMetric === 'dealInEfficiency' || hourMetric === 'winDealIn';
-    const overallEff = activity?.overall.netPointEfficiency ?? null;
-    let bestKey: string | null = null;
-    let worstKey: string | null = null;
-
-    if (isContentHourMode && overallEff !== null) {
-      const eligible = (activity?.byTimeSlot ?? []).filter(
-        (s) =>
-          s.matchCount >= MIN_SAMPLE_FOR_INSIGHT &&
-          s.roundCount >= LOW_ROUND_THRESHOLD &&
-          s.netPointEfficiency !== null,
-      );
-      if (eligible.length >= 2) {
-        const sorted = [...eligible].sort(
-          (a, b) => (b.netPointEfficiency ?? -Infinity) - (a.netPointEfficiency ?? -Infinity),
-        );
-        const best = sorted[0];
-        const worst = sorted[sorted.length - 1];
-        if (best && (best.netPointEfficiency ?? -Infinity) > overallEff) {
-          bestKey = best.key;
-        }
-        if (
-          worst &&
-          worst.key !== bestKey &&
-          (worst.netPointEfficiency ?? Infinity) < overallEff
-        ) {
-          worstKey = worst.key;
-        }
-      }
-    } else {
-      const eligibleSlots = (activity?.byTimeSlot ?? []).filter(
-        (s) => s.matchCount >= MIN_SAMPLE_FOR_INSIGHT && s.avgRank !== null,
-      );
-      if (eligibleSlots.length >= 2) {
-        const sorted = [...eligibleSlots].sort((a, b) => (a.avgRank ?? 9) - (b.avgRank ?? 9));
-        const best = sorted[0];
-        const worst = sorted[sorted.length - 1];
-        if (best && (best.avgRank ?? 9) < meta.baseAvgRank) {
-          bestKey = best.key;
-        }
-        if (worst && worst.key !== bestKey && (worst.avgRank ?? 0) > meta.baseAvgRank) {
-          worstKey = worst.key;
-        }
-      }
-    }
-
     return {
       volumeOption: volumeOpt,
-      hourOption: hourOpt,
       dailyOrderOption: dailyOrderOpt,
-      slotHighlights: { bestKey, worstKey },
     };
   }, [
     data,
     milestones,
     granularity,
     overlayMetric,
-    hourMetric,
     orderMetric,
     meta.playerCount,
     meta.baseAvgRank,
   ]);
 
   const summary = data?.activity.summary;
-  const timeSlots = data?.activity.byTimeSlot ?? [];
   const sessionMental = data?.activity.sessionMental;
   const baseLastRate = 1 / meta.playerCount;
   const hasDetailedStats = (overall?.roundCount ?? 0) > 0;
-  const isHourContentMode = hourMetric === 'dealInEfficiency' || hourMetric === 'winDealIn';
 
   const baselineSummaryText = hasDetailedStats
     ? `期間平均: 非立直放銃 ${formatPercent(overall?.nonRiichiDealInRate, 1)} / 調整打点効率 ${formatSignedInteger(overall?.netPointEfficiency)} / 和了 ${formatPercent(overall?.winRate, 1)}`
@@ -1071,7 +996,7 @@ export function TrendsView({
             稼働・コンディション分析（{meta.label}）
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            時間帯・セッション継続・連続対局数ごとの非立直放銃率・調整打点効率・打ち方の変化を分析します（時刻はすべて JST）
+            対局ペース・着順内訳・セッション継続・連続対局数ごとの非立直放銃率や調整打点効率の変化を分析します（時刻はすべて JST）
           </p>
         </div>
         <div className="inline-flex shrink-0 rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
@@ -1201,204 +1126,6 @@ export function TrendsView({
               </div>
             </div>
             <EChart option={volumeOption} height={300} />
-          </section>
-
-          {/* 時間帯別パフォーマンス（4区分サマリー + 0〜23時） */}
-          <section className="rounded-xl border border-slate-800 bg-[#161b22] p-4">
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-300">
-                  時間帯別パフォーマンス（JST 0時〜23時）
-                </h3>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {baselineSummaryText}（サンプル少は薄く表示・ホバーで立直/副露率や差分を確認）
-                </p>
-              </div>
-              <MetricSwitch
-                options={CONDITION_METRIC_OPTIONS}
-                value={hourMetric}
-                onChange={setHourMetric}
-              />
-            </div>
-
-            <div className="mb-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-              {timeSlots.map((slot) => {
-                const isBest = slotHighlights.bestKey === slot.key;
-                const isWorst = slotHighlights.worstKey === slot.key;
-                const nonRiichiTone = getDeltaTone(
-                  slot.nonRiichiDealInRate,
-                  overall?.nonRiichiDealInRate ?? null,
-                  -1,
-                  RATE_DIFF_DEADBAND,
-                );
-                const effTone = getDeltaTone(
-                  slot.netPointEfficiency,
-                  overall?.netPointEfficiency ?? null,
-                  1,
-                  effDeadband,
-                );
-                const nonRiichiDiff =
-                  slot.nonRiichiDealInRate !== null && overall?.nonRiichiDealInRate != null
-                    ? slot.nonRiichiDealInRate - overall.nonRiichiDealInRate
-                    : null;
-                const effDiff =
-                  slot.netPointEfficiency !== null && overall?.netPointEfficiency != null
-                    ? slot.netPointEfficiency - overall.netPointEfficiency
-                    : null;
-                const avgRankColor =
-                  slot.avgRank === null
-                    ? 'text-slate-500'
-                    : slot.avgRank < meta.baseAvgRank
-                      ? 'text-emerald-300'
-                      : slot.avgRank > meta.baseAvgRank
-                        ? 'text-rose-300'
-                        : 'text-slate-200';
-                const lastRateColor =
-                  slot.lastRate === null
-                    ? 'text-slate-500'
-                    : slot.lastRate < baseLastRate
-                      ? 'text-emerald-300'
-                      : slot.lastRate > baseLastRate
-                        ? 'text-rose-300'
-                        : 'text-slate-200';
-                const ptColor =
-                  slot.totalGradingScore > 0
-                    ? 'text-emerald-400'
-                    : slot.totalGradingScore < 0
-                      ? 'text-rose-400'
-                      : 'text-slate-400';
-
-                return (
-                  <div
-                    key={slot.key}
-                    className={`rounded-lg border bg-slate-900/60 p-2.5 sm:p-3 ${
-                      isBest
-                        ? 'border-emerald-500/40'
-                        : isWorst
-                          ? 'border-rose-500/40'
-                          : 'border-slate-800'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="truncate text-xs font-medium text-slate-300">
-                        {slot.label}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {isBest && (
-                          <span className="whitespace-nowrap rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                            好調
-                          </span>
-                        )}
-                        {isWorst && (
-                          <span className="whitespace-nowrap rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">
-                            注意
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {isHourContentMode ? (
-                      <>
-                        <div className="mt-1.5 grid grid-cols-2 gap-2 tabular-nums">
-                          <div>
-                            <div className="text-[10px] text-slate-500">非立直放銃</div>
-                            <div
-                              className={`whitespace-nowrap text-base font-bold sm:text-lg ${
-                                slot.nonRiichiDealInRate === null
-                                  ? 'text-slate-500'
-                                  : getToneTextClass(nonRiichiTone)
-                              }`}
-                            >
-                              {formatPercent(slot.nonRiichiDealInRate, 1)}
-                            </div>
-                            <div
-                              className={`whitespace-nowrap text-[10px] ${getToneSubTextClass(nonRiichiTone)}`}
-                            >
-                              {nonRiichiDiff !== null
-                                ? formatSignedPercent(nonRiichiDiff, 1)
-                                : '—'}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-slate-500">調整打点効率</div>
-                            <div
-                              className={`whitespace-nowrap text-base font-bold sm:text-lg ${
-                                slot.netPointEfficiency === null
-                                  ? 'text-slate-500'
-                                  : getToneTextClass(effTone)
-                              }`}
-                            >
-                              {formatSignedInteger(slot.netPointEfficiency)}
-                            </div>
-                            <div
-                              className={`whitespace-nowrap text-[10px] ${getToneSubTextClass(effTone)}`}
-                            >
-                              {effDiff !== null ? formatSignedInteger(effDiff) : '—'}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-slate-800/80 pt-1.5 text-[10px] text-slate-400 tabular-nums">
-                          <span>和了 {formatPercent(slot.winRate, 1)}</span>
-                          <span>副露 {formatPercent(slot.callRate, 1)}</span>
-                          <span>立直 {formatPercent(slot.riichiRate, 1)}</span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 tabular-nums">
-                          <span>
-                            {slot.matchCount}戦
-                            {slot.roundCount > 0 ? ` (${formatInteger(slot.roundCount)}局)` : ''}
-                          </span>
-                          <span className={`font-medium ${ptColor}`}>
-                            {slot.matchCount > 0
-                              ? `平均${formatDecimal(slot.avgRank, 2)} / ${formatSignedInteger(slot.totalGradingScore)}pt`
-                              : '—'}
-                          </span>
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="mt-1.5 flex items-baseline justify-between gap-1">
-                          {hourMetric === 'lastRate' ? (
-                            <span
-                              className={`whitespace-nowrap text-lg font-bold tabular-nums ${lastRateColor}`}
-                            >
-                              {formatPercent(slot.lastRate, 1)}
-                            </span>
-                          ) : (
-                            <span
-                              className={`whitespace-nowrap text-lg font-bold tabular-nums ${avgRankColor}`}
-                            >
-                              {slot.avgRank !== null ? formatDecimal(slot.avgRank, 2) : '—'}
-                            </span>
-                          )}
-                          <span className="whitespace-nowrap text-xs text-slate-400 tabular-nums">
-                            {slot.matchCount}戦
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-col gap-0.5 text-[11px] text-slate-400 tabular-nums sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5">
-                          <span className="whitespace-nowrap">
-                            非立直放銃 {formatPercent(slot.nonRiichiDealInRate, 1)}
-                          </span>
-                          <span className="hidden text-slate-600 sm:inline">/</span>
-                          <span className="whitespace-nowrap">
-                            効率 {formatSignedInteger(slot.netPointEfficiency)}
-                          </span>
-                        </div>
-                        <div
-                          className={`mt-0.5 whitespace-nowrap text-[11px] font-medium tabular-nums ${ptColor}`}
-                        >
-                          {slot.matchCount > 0
-                            ? `${formatSignedInteger(slot.totalGradingScore)} pt`
-                            : '—'}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <EChart option={hourOption} height={275} />
           </section>
 
           {/* セッション・メンタル分析 & 連続対局数別パフォーマンス */}
