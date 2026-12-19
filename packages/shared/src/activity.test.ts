@@ -366,17 +366,47 @@ describe('statistical significance helpers', () => {
     expect(noise?.level).toBe('noise');
     expect(noise?.tone).toBe('neutral');
 
-    // サンプル不足 (20局 < 30) -> insufficient & neutral
-    const low = evaluateRateSignificance({
+    // サンプル不足 (70局 < 80) -> insufficient & neutral
+    const lowRounds = evaluateRateSignificance({
       actual: 0.3,
-      actualN: 20,
+      actualN: 70,
       reference: 0.08,
       referenceN: 500,
       mode: 'subset',
       direction: -1,
     });
-    expect(low?.level).toBe('insufficient');
-    expect(low?.tone).toBe('neutral');
+    expect(lowRounds?.level).toBe('insufficient');
+    expect(lowRounds?.tone).toBe('neutral');
+
+    // 試合数不足 (80局あっても試合数 6 < 10) -> insufficient & neutral
+    const lowMatches = evaluateRateSignificance({
+      actual: 0.25,
+      actualN: 90,
+      reference: 0.08,
+      referenceN: 500,
+      mode: 'subset',
+      direction: -1,
+      actualMatches: 6,
+      referenceMatches: 50,
+      minMatches: 10,
+    });
+    expect(lowMatches?.level).toBe('insufficient');
+    expect(lowMatches?.tone).toBe('neutral');
+
+    // 期待発生回数不足 (80局 × 5% = 4.0 < 5) -> 二項正規近似不成立のため insufficient & neutral
+    const lowExpected = evaluateRateSignificance({
+      actual: 0.125,
+      actualN: 80,
+      reference: 0.05,
+      referenceN: 400,
+      mode: 'subset',
+      direction: -1,
+      actualMatches: 10,
+      referenceMatches: 50,
+      minMatches: 10,
+    });
+    expect(lowExpected?.level).toBe('insufficient');
+    expect(lowExpected?.tone).toBe('neutral');
   });
 
   it('evaluates efficiency and avgRank significance consistently', () => {
@@ -387,9 +417,26 @@ describe('statistical significance helpers', () => {
       reference: 1253,
       referenceRounds: 951,
       mode: 'independent',
+      actualMatches: 89,
+      referenceMatches: 110,
+      minMatches: 10,
     });
     expect(effSig?.level).toBe('significant');
     expect(effSig?.tone).toBe('good');
+
+    const effLowMatches = evaluateEfficiencySignificance({
+      gameType: 'pl4',
+      actual: 2000,
+      actualRounds: 90,
+      reference: 700,
+      referenceRounds: 300,
+      mode: 'subset',
+      actualMatches: 6,
+      referenceMatches: 31,
+      minMatches: 10,
+    });
+    expect(effLowMatches?.level).toBe('insufficient');
+    expect(effLowMatches?.tone).toBe('neutral');
 
     const effNoise = evaluateEfficiencySignificance({
       gameType: 'pl3',

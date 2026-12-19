@@ -227,6 +227,7 @@ function finalizeSignificance(
  *
  * - mode === 'subset': actual が reference の部分集合のとき、補集合（reference − actual）と比較する。
  * - mode === 'independent': 1戦目 vs 2戦目以降のように互いに独立な 2 群を直接比較する。
+ * - 小サンプル誤爆を防ぐため、分母数・試合数（指定時）・二項正規近似の期待度数（n*p, n*(1-p) >= minExpectedCount）をすべて確認する。
  */
 export function evaluateRateSignificance(params: {
   readonly actual: number | null;
@@ -236,8 +237,24 @@ export function evaluateRateSignificance(params: {
   readonly mode: SignificanceComparisonMode;
   readonly direction: 1 | -1;
   readonly minSampleN?: number;
+  readonly actualMatches?: number;
+  readonly referenceMatches?: number;
+  readonly minMatches?: number;
+  readonly minExpectedCount?: number;
 }): SignificanceEvaluation | null {
-  const { actual, actualN, reference, referenceN, mode, direction, minSampleN = 30 } = params;
+  const {
+    actual,
+    actualN,
+    reference,
+    referenceN,
+    mode,
+    direction,
+    minSampleN = 80,
+    actualMatches,
+    referenceMatches,
+    minMatches = 0,
+    minExpectedCount = 5,
+  } = params;
   if (
     actual === null ||
     reference === null ||
@@ -249,6 +266,13 @@ export function evaluateRateSignificance(params: {
   const diff = actual - reference;
   if (actualN < minSampleN || referenceN <= 0) {
     return finalizeSignificance(diff, 0, direction, true);
+  }
+
+  if (minMatches > 0 && actualMatches !== undefined && referenceMatches !== undefined) {
+    const compMatches = mode === 'subset' ? referenceMatches - actualMatches : referenceMatches;
+    if (actualMatches < minMatches || compMatches < minMatches) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
   }
 
   let compRate: number;
@@ -274,6 +298,18 @@ export function evaluateRateSignificance(params: {
     );
   }
 
+  if (minExpectedCount > 0) {
+    const minExp = Math.min(
+      actualN * pooledRate,
+      actualN * (1 - pooledRate),
+      compN * pooledRate,
+      compN * (1 - pooledRate),
+    );
+    if (minExp < minExpectedCount) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
+  }
+
   const variance = pooledRate * (1 - pooledRate) * (1 / actualN + 1 / compN);
   if (variance <= 0) {
     return finalizeSignificance(diff, 0, direction, false);
@@ -294,8 +330,23 @@ function evaluateMeanSignificance(params: {
   readonly direction: 1 | -1;
   readonly unitSd: number;
   readonly minSampleN: number;
+  readonly actualMatches?: number;
+  readonly referenceMatches?: number;
+  readonly minMatches?: number;
 }): SignificanceEvaluation | null {
-  const { actual, actualN, reference, referenceN, mode, direction, unitSd, minSampleN } = params;
+  const {
+    actual,
+    actualN,
+    reference,
+    referenceN,
+    mode,
+    direction,
+    unitSd,
+    minSampleN,
+    actualMatches,
+    referenceMatches,
+    minMatches = 0,
+  } = params;
   if (
     actual === null ||
     reference === null ||
@@ -307,6 +358,13 @@ function evaluateMeanSignificance(params: {
   const diff = actual - reference;
   if (actualN < minSampleN || referenceN <= 0) {
     return finalizeSignificance(diff, 0, direction, true);
+  }
+
+  if (minMatches > 0 && actualMatches !== undefined && referenceMatches !== undefined) {
+    const compMatches = mode === 'subset' ? referenceMatches - actualMatches : referenceMatches;
+    if (actualMatches < minMatches || compMatches < minMatches) {
+      return finalizeSignificance(diff, 0, direction, true);
+    }
   }
 
   let compMean: number;
@@ -341,6 +399,9 @@ export function evaluateEfficiencySignificance(params: {
   readonly referenceRounds: number;
   readonly mode: SignificanceComparisonMode;
   readonly minRounds?: number;
+  readonly actualMatches?: number;
+  readonly referenceMatches?: number;
+  readonly minMatches?: number;
 }): SignificanceEvaluation | null {
   return evaluateMeanSignificance({
     actual: params.actual,
@@ -350,7 +411,10 @@ export function evaluateEfficiencySignificance(params: {
     mode: params.mode,
     direction: 1,
     unitSd: NET_EFFICIENCY_ROUND_SD[params.gameType],
-    minSampleN: params.minRounds ?? 30,
+    minSampleN: params.minRounds ?? 80,
+    actualMatches: params.actualMatches,
+    referenceMatches: params.referenceMatches,
+    minMatches: params.minMatches ?? 0,
   });
 }
 

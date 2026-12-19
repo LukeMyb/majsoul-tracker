@@ -51,7 +51,7 @@ const CONDITION_METRIC_OPTIONS: readonly { readonly id: ConditionMetric; readonl
   ];
 
 const LOW_SAMPLE_THRESHOLD = 10;
-const LOW_ROUND_THRESHOLD = 30;
+const LOW_ROUND_THRESHOLD = 80;
 
 interface TrendsViewProps {
   readonly playerId: number | null;
@@ -182,10 +182,9 @@ function formatPlainDeltaSpanHtml(
 }
 
 function isLowSampleBucket(bucket: ActivityBucket, requireRounds: boolean): boolean {
-  if (requireRounds) {
-    return bucket.roundCount < LOW_ROUND_THRESHOLD;
-  }
-  return bucket.matchCount < LOW_SAMPLE_THRESHOLD;
+  if (bucket.matchCount < LOW_SAMPLE_THRESHOLD) return true;
+  if (requireRounds && bucket.roundCount < LOW_ROUND_THRESHOLD) return true;
+  return false;
 }
 
 function resolveMilestoneBucketIndex(
@@ -231,6 +230,9 @@ function buildConditionTooltipHtml(
       mode: 'subset',
       direction: -1,
       minSampleN: LOW_ROUND_THRESHOLD,
+      actualMatches: b.matchCount,
+      referenceMatches: overall?.matchCount ?? 0,
+      minMatches: LOW_SAMPLE_THRESHOLD,
     });
     const effSig = evaluateEfficiencySignificance({
       gameType,
@@ -240,6 +242,9 @@ function buildConditionTooltipHtml(
       referenceRounds: overall?.roundCount ?? 0,
       mode: 'subset',
       minRounds: LOW_ROUND_THRESHOLD,
+      actualMatches: b.matchCount,
+      referenceMatches: overall?.matchCount ?? 0,
+      minMatches: LOW_SAMPLE_THRESHOLD,
     });
     const winSig = evaluateRateSignificance({
       actual: b.winRate,
@@ -249,6 +254,9 @@ function buildConditionTooltipHtml(
       mode: 'subset',
       direction: 1,
       minSampleN: LOW_ROUND_THRESHOLD,
+      actualMatches: b.matchCount,
+      referenceMatches: overall?.matchCount ?? 0,
+      minMatches: LOW_SAMPLE_THRESHOLD,
     });
     const dealInScoreDelta = formatPlainDeltaSpanHtml(
       b.avgDealInScore,
@@ -377,6 +385,7 @@ function buildConditionChartOption(params: {
     const overallNonRiichi = overall?.nonRiichiDealInRate ?? null;
     const overallEfficiency = overall?.netPointEfficiency ?? null;
     const overallRounds = overall?.roundCount ?? 0;
+    const overallMatches = overall?.matchCount ?? 0;
 
     const efficiencyBars = buckets.map((b) => {
       if (b.netPointEfficiency === null) return null;
@@ -389,6 +398,9 @@ function buildConditionChartOption(params: {
         referenceRounds: overallRounds,
         mode: 'subset',
         minRounds: LOW_ROUND_THRESHOLD,
+        actualMatches: b.matchCount,
+        referenceMatches: overallMatches,
+        minMatches: LOW_SAMPLE_THRESHOLD,
       });
       const color =
         effSig?.tone === 'good'
@@ -422,6 +434,9 @@ function buildConditionChartOption(params: {
         mode: 'subset',
         direction: -1,
         minSampleN: LOW_ROUND_THRESHOLD,
+        actualMatches: b.matchCount,
+        referenceMatches: overallMatches,
+        minMatches: LOW_SAMPLE_THRESHOLD,
       });
       const pointColor =
         sig?.tone === 'good' ? '#34d399' : sig?.tone === 'bad' ? '#fb7185' : '#cbd5e1';
@@ -1091,6 +1106,9 @@ export function TrendsView({
       mode: 'independent',
       direction: -1,
       minSampleN: LOW_ROUND_THRESHOLD,
+      actualMatches: continued.matchCount,
+      referenceMatches: firstMatch.matchCount,
+      minMatches: LOW_SAMPLE_THRESHOLD,
     });
     const efficiency = evaluateEfficiencySignificance({
       gameType,
@@ -1100,6 +1118,9 @@ export function TrendsView({
       referenceRounds: firstMatch.roundCount,
       mode: 'independent',
       minRounds: LOW_ROUND_THRESHOLD,
+      actualMatches: continued.matchCount,
+      referenceMatches: firstMatch.matchCount,
+      minMatches: LOW_SAMPLE_THRESHOLD,
     });
     const win = evaluateRateSignificance({
       actual: continued.winRate,
@@ -1109,6 +1130,9 @@ export function TrendsView({
       mode: 'independent',
       direction: 1,
       minSampleN: LOW_ROUND_THRESHOLD,
+      actualMatches: continued.matchCount,
+      referenceMatches: firstMatch.matchCount,
+      minMatches: LOW_SAMPLE_THRESHOLD,
     });
     const lastRate = evaluateRateSignificance({
       actual: continued.lastRate,
@@ -1344,7 +1368,7 @@ export function TrendsView({
                   />
                 </div>
                 <p className="mb-3 mt-0.5 text-[11px] text-slate-500">
-                  続行試合どうし（2戦目以降の平均比）で比較します。{continuedBaselineText}
+                  続行試合どうし（2戦目以降の平均比・10戦/80局以上の有意差のみ色分け）で比較します。{continuedBaselineText}
                 </p>
 
                 {/* 前戦着順別テーブル */}
@@ -1381,6 +1405,9 @@ export function TrendsView({
                             mode: 'subset',
                             direction: -1,
                             minSampleN: LOW_ROUND_THRESHOLD,
+                            actualMatches: row.matchCount,
+                            referenceMatches: continued?.matchCount ?? 0,
+                            minMatches: LOW_SAMPLE_THRESHOLD,
                           });
                           const effSig = evaluateEfficiencySignificance({
                             gameType,
@@ -1390,6 +1417,9 @@ export function TrendsView({
                             referenceRounds: continued?.roundCount ?? 0,
                             mode: 'subset',
                             minRounds: LOW_ROUND_THRESHOLD,
+                            actualMatches: row.matchCount,
+                            referenceMatches: continued?.matchCount ?? 0,
+                            minMatches: LOW_SAMPLE_THRESHOLD,
                           });
                           const winSig = evaluateRateSignificance({
                             actual: row.winRate,
@@ -1399,6 +1429,9 @@ export function TrendsView({
                             mode: 'subset',
                             direction: 1,
                             minSampleN: LOW_ROUND_THRESHOLD,
+                            actualMatches: row.matchCount,
+                            referenceMatches: continued?.matchCount ?? 0,
+                            minMatches: LOW_SAMPLE_THRESHOLD,
                           });
                           const callDiff =
                             row.callRate !== null && continued?.callRate != null
@@ -1610,6 +1643,9 @@ export function TrendsView({
                       mode: 'subset',
                       direction: -1,
                       minSampleN: LOW_ROUND_THRESHOLD,
+                      actualMatches: bal.matchCount,
+                      referenceMatches: continued?.matchCount ?? 0,
+                      minMatches: LOW_SAMPLE_THRESHOLD,
                     });
                     const effSig = evaluateEfficiencySignificance({
                       gameType,
@@ -1619,6 +1655,9 @@ export function TrendsView({
                       referenceRounds: continued?.roundCount ?? 0,
                       mode: 'subset',
                       minRounds: LOW_ROUND_THRESHOLD,
+                      actualMatches: bal.matchCount,
+                      referenceMatches: continued?.matchCount ?? 0,
+                      minMatches: LOW_SAMPLE_THRESHOLD,
                     });
                     const lastSig = evaluateRateSignificance({
                       actual: bal.lastRate,
