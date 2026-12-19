@@ -124,7 +124,8 @@ function getSignificanceShortLabel(level: SignificanceLevel): string {
   }
 }
 
-function getSigTextClass(sig: SignificanceEvaluation | null): string {
+function getSigTextClass(sig: SignificanceEvaluation | null, isLowSample = false): string {
+  if (isLowSample || sig?.level === 'insufficient') return 'text-slate-400';
   if (!sig || sig.tone === 'neutral') return 'text-slate-200';
   if (sig.tone === 'good') {
     return sig.level === 'significant' ? 'text-emerald-300' : 'text-emerald-300/80';
@@ -132,7 +133,8 @@ function getSigTextClass(sig: SignificanceEvaluation | null): string {
   return sig.level === 'significant' ? 'text-rose-300' : 'text-rose-300/80';
 }
 
-function getSigSubTextClass(sig: SignificanceEvaluation | null): string {
+function getSigSubTextClass(sig: SignificanceEvaluation | null, isLowSample = false): string {
+  if (isLowSample || sig?.level === 'insufficient') return 'text-slate-500';
   if (!sig || sig.tone === 'neutral') return 'text-slate-400';
   if (sig.tone === 'good') {
     return sig.level === 'significant' ? 'text-emerald-400' : 'text-emerald-400/80';
@@ -335,10 +337,12 @@ function buildConditionChartOption(params: {
     showMatchCountInLabel = false,
   } = params;
 
-  const labels = buckets.map((b) =>
-    showMatchCountInLabel ? `${b.label}\n(${b.matchCount}戦)` : b.label,
-  );
   const requireRounds = metric === 'dealInEfficiency' || metric === 'winDealIn';
+  const labels = buckets.map((b) => {
+    if (!showMatchCountInLabel) return b.label;
+    const lowSuffix = b.matchCount > 0 && isLowSampleBucket(b, requireRounds) ? '・少' : '';
+    return `${b.label}\n(${b.matchCount}戦${lowSuffix})`;
+  });
 
   const baseTooltip = {
     trigger: 'axis' as const,
@@ -402,6 +406,7 @@ function buildConditionChartOption(params: {
         referenceMatches: overallMatches,
         minMatches: LOW_SAMPLE_THRESHOLD,
       });
+      const isInsufficient = low || effSig?.level === 'insufficient';
       const color =
         effSig?.tone === 'good'
           ? effSig.level === 'significant'
@@ -411,14 +416,21 @@ function buildConditionChartOption(params: {
             ? effSig.level === 'significant'
               ? 'rgba(244, 63, 94, 0.52)'
               : 'rgba(244, 63, 94, 0.34)'
-            : low
-              ? 'rgba(148, 163, 184, 0.18)'
-              : 'rgba(148, 163, 184, 0.34)';
+            : isInsufficient
+              ? 'rgba(148, 163, 184, 0.10)'
+              : 'rgba(148, 163, 184, 0.36)';
       return {
         value: Math.round(b.netPointEfficiency),
         itemStyle: {
           color,
           borderRadius: b.netPointEfficiency >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
+          ...(isInsufficient
+            ? {
+                borderColor: 'rgba(148, 163, 184, 0.55)',
+                borderWidth: 1.2,
+                borderType: 'dashed' as const,
+              }
+            : {}),
         },
       };
     });
@@ -438,16 +450,29 @@ function buildConditionChartOption(params: {
         referenceMatches: overallMatches,
         minMatches: LOW_SAMPLE_THRESHOLD,
       });
+      const isInsufficient = low || sig?.level === 'insufficient';
+      if (isInsufficient) {
+        return {
+          value: Number((b.nonRiichiDealInRate * 100).toFixed(2)),
+          symbol: 'circle',
+          symbolSize: 7,
+          itemStyle: {
+            color: '#161b22',
+            borderColor: '#94a3b8',
+            borderWidth: 2,
+          },
+        };
+      }
       const pointColor =
         sig?.tone === 'good' ? '#34d399' : sig?.tone === 'bad' ? '#fb7185' : '#cbd5e1';
       return {
         value: Number((b.nonRiichiDealInRate * 100).toFixed(2)),
-        symbolSize: low ? 5 : sig?.level === 'significant' ? 10 : 7,
+        symbol: 'circle',
+        symbolSize: sig?.level === 'significant' ? 10 : 7,
         itemStyle: {
           color: pointColor,
           borderColor: '#0f172a',
           borderWidth: sig?.level === 'significant' ? 1.5 : 0,
-          opacity: low ? 0.45 : 1,
         },
       };
     });
@@ -537,8 +562,11 @@ function buildConditionChartOption(params: {
       const low = isLowSampleBucket(b, true);
       return {
         value: Number((b.winRate * 100).toFixed(2)),
-        symbolSize: low ? 5 : 8,
-        itemStyle: { color: '#34d399', opacity: low ? 0.45 : 1 },
+        symbol: 'circle',
+        symbolSize: low ? 7 : 8,
+        itemStyle: low
+          ? { color: '#161b22', borderColor: '#34d399', borderWidth: 2 }
+          : { color: '#34d399' },
       };
     });
 
@@ -547,8 +575,11 @@ function buildConditionChartOption(params: {
       const low = isLowSampleBucket(b, true);
       return {
         value: Number((b.nonRiichiDealInRate * 100).toFixed(2)),
-        symbolSize: low ? 5 : 8,
-        itemStyle: { color: '#fb7185', opacity: low ? 0.45 : 1 },
+        symbol: 'circle',
+        symbolSize: low ? 7 : 8,
+        itemStyle: low
+          ? { color: '#161b22', borderColor: '#fb7185', borderWidth: 2 }
+          : { color: '#fb7185' },
       };
     });
 
@@ -676,11 +707,11 @@ function buildConditionChartOption(params: {
     const low = isLowSampleBucket(b, false);
     return {
       value: Number(rawVal.toFixed(isAvgRank ? 3 : 2)),
-      symbolSize: low ? 5 : 8,
-      itemStyle: {
-        color: activeLineColor,
-        opacity: low ? 0.45 : 1,
-      },
+      symbol: 'circle',
+      symbolSize: low ? 7 : 8,
+      itemStyle: low
+        ? { color: '#161b22', borderColor: activeLineColor, borderWidth: 2 }
+        : { color: activeLineColor },
     };
   });
 
@@ -1368,7 +1399,7 @@ export function TrendsView({
                   />
                 </div>
                 <p className="mb-3 mt-0.5 text-[11px] text-slate-500">
-                  続行試合どうし（2戦目以降の平均比・10戦/80局以上の有意差のみ色分け）で比較します。{continuedBaselineText}
+                  続行試合どうしで比較（緑/赤＝有意な差・白＝誤差範囲・暗め/少＝サンプル不足）。{continuedBaselineText}
                 </p>
 
                 {/* 前戦着順別テーブル */}
@@ -1438,6 +1469,7 @@ export function TrendsView({
                               ? row.callRate - continued.callRate
                               : null;
 
+                          const isLowRow = row.matchCount > 0 && isLowSampleBucket(row, true);
                           const rowTitle =
                             row.matchCount > 0
                               ? `${row.label}: ${row.matchCount}戦 (${row.roundCount}局) / 非立直放銃[${nonRiichiSig ? getSignificanceLabel(nonRiichiSig.level) : '—'}] / 調整効率[${effSig ? getSignificanceLabel(effSig.level) : '—'}] / 立直率 ${formatPercent(row.riichiRate, 1)} / 平均放銃点 ${formatInteger(row.avgDealInScore)}`
@@ -1446,11 +1478,21 @@ export function TrendsView({
                           return (
                             <tr key={row.key} title={rowTitle}>
                               <td className="whitespace-nowrap py-2 pr-2">
-                                <span
-                                  className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
-                                >
-                                  {row.label}
-                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <span
+                                    className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
+                                  >
+                                    {row.label}
+                                  </span>
+                                  {isLowRow && (
+                                    <span
+                                      className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-medium text-slate-400 ring-1 ring-slate-700/80"
+                                      title="サンプル少（10戦・80局未満）"
+                                    >
+                                      少
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="whitespace-nowrap px-2 py-2">
                                 <div className="flex items-center gap-1.5">
@@ -1473,13 +1515,15 @@ export function TrendsView({
                                   className={`font-semibold ${
                                     row.nonRiichiDealInRate === null
                                       ? 'text-slate-500'
-                                      : getSigTextClass(nonRiichiSig)
+                                      : getSigTextClass(nonRiichiSig, isLowRow)
                                   }`}
                                 >
                                   {formatPercent(row.nonRiichiDealInRate, 1)}
                                 </div>
                                 {nonRiichiSig && (
-                                  <div className={`text-[10px] ${getSigSubTextClass(nonRiichiSig)}`}>
+                                  <div
+                                    className={`text-[10px] ${getSigSubTextClass(nonRiichiSig, isLowRow)}`}
+                                  >
                                     {formatSignedPercent(nonRiichiSig.diff, 1)}
                                   </div>
                                 )}
@@ -1489,13 +1533,15 @@ export function TrendsView({
                                   className={`font-semibold ${
                                     row.netPointEfficiency === null
                                       ? 'text-slate-500'
-                                      : getSigTextClass(effSig)
+                                      : getSigTextClass(effSig, isLowRow)
                                   }`}
                                 >
                                   {formatSignedInteger(row.netPointEfficiency)}
                                 </div>
                                 {effSig && (
-                                  <div className={`text-[10px] ${getSigSubTextClass(effSig)}`}>
+                                  <div
+                                    className={`text-[10px] ${getSigSubTextClass(effSig, isLowRow)}`}
+                                  >
                                     {formatSignedInteger(effSig.diff)}
                                   </div>
                                 )}
@@ -1504,12 +1550,16 @@ export function TrendsView({
                                 className={`whitespace-nowrap px-2 py-2 text-right ${
                                   row.winRate === null
                                     ? 'text-slate-500'
-                                    : getSigTextClass(winSig)
+                                    : getSigTextClass(winSig, isLowRow)
                                 }`}
                               >
                                 {formatPercent(row.winRate, 1)}
                               </td>
-                              <td className="whitespace-nowrap py-2 pl-2 text-right text-slate-300">
+                              <td
+                                className={`whitespace-nowrap py-2 pl-2 text-right ${
+                                  isLowRow ? 'text-slate-400' : 'text-slate-300'
+                                }`}
+                              >
                                 <div>{formatPercent(row.callRate, 1)}</div>
                                 {callDiff !== null && (
                                   <div className="text-[10px] text-slate-500">
@@ -1561,6 +1611,8 @@ export function TrendsView({
                             mode: 'subset',
                             minMatches: LOW_SAMPLE_THRESHOLD,
                           });
+                          const isLowRankRow =
+                            row.matchCount > 0 && isLowSampleBucket(row, false);
                           const ptColor =
                             row.totalGradingScore > 0
                               ? 'text-emerald-400'
@@ -1571,11 +1623,21 @@ export function TrendsView({
                           return (
                             <tr key={row.key}>
                               <td className="whitespace-nowrap py-2 pr-2">
-                                <span
-                                  className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
-                                >
-                                  {row.label}
-                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <span
+                                    className={`inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${getRankBadgeClass(row.prevRank, meta.playerCount)}`}
+                                  >
+                                    {row.label}
+                                  </span>
+                                  {isLowRankRow && (
+                                    <span
+                                      className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-medium text-slate-400 ring-1 ring-slate-700/80"
+                                      title="サンプル少（10戦未満）"
+                                    >
+                                      少
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="whitespace-nowrap px-2 py-2">
                                 <div className="flex items-center gap-1.5 sm:gap-2">
@@ -1597,7 +1659,7 @@ export function TrendsView({
                                 className={`whitespace-nowrap px-2 py-2 text-right font-semibold ${
                                   row.lastRate === null
                                     ? 'text-slate-500'
-                                    : getSigTextClass(lastSig)
+                                    : getSigTextClass(lastSig, isLowRankRow)
                                 }`}
                               >
                                 {formatPercent(row.lastRate, 1)}
@@ -1606,7 +1668,7 @@ export function TrendsView({
                                 className={`whitespace-nowrap px-2 py-2 text-right ${
                                   row.avgRank === null
                                     ? 'text-slate-500'
-                                    : getSigTextClass(avgRankSig)
+                                    : getSigTextClass(avgRankSig, isLowRankRow)
                                 }`}
                               >
                                 {row.avgRank !== null ? formatDecimal(row.avgRank, 2) : '—'}
@@ -1675,6 +1737,9 @@ export function TrendsView({
                           ? 'text-rose-400'
                           : 'text-slate-400';
 
+                    const isLowBal =
+                      bal.matchCount > 0 &&
+                      isLowSampleBucket(bal, mentalViewMode === 'content');
                     const cardTitle =
                       bal.matchCount > 0
                         ? `${bal.label}: ${bal.matchCount}戦 (${bal.roundCount}局) / 非立直放銃[${nonRiichiSig ? getSignificanceLabel(nonRiichiSig.level) : '—'}] / 調整効率[${effSig ? getSignificanceLabel(effSig.level) : '—'}]`
@@ -1685,8 +1750,8 @@ export function TrendsView({
                         key={bal.key}
                         title={cardTitle}
                         className={`rounded-lg border bg-slate-900/60 p-2.5 sm:p-3 ${
-                          isPlus ? 'border-emerald-500/25' : 'border-rose-500/25'
-                        }`}
+                          isLowBal ? 'border-dashed ' : ''
+                        }${isPlus ? 'border-emerald-500/25' : 'border-rose-500/25'}`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
@@ -1696,9 +1761,19 @@ export function TrendsView({
                           >
                             {bal.label}
                           </span>
-                          <span className="shrink-0 whitespace-nowrap text-[11px] text-slate-400 tabular-nums">
-                            {bal.matchCount}戦
-                          </span>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {isLowBal && (
+                              <span
+                                className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-medium text-slate-400 ring-1 ring-slate-700/80"
+                                title="サンプル少（10戦・80局未満）"
+                              >
+                                少
+                              </span>
+                            )}
+                            <span className="whitespace-nowrap text-[11px] text-slate-400 tabular-nums">
+                              {bal.matchCount}戦
+                            </span>
+                          </div>
                         </div>
 
                         {mentalViewMode === 'content' ? (
@@ -1710,12 +1785,14 @@ export function TrendsView({
                                   className={`whitespace-nowrap text-sm font-bold sm:text-base ${
                                     bal.nonRiichiDealInRate === null
                                       ? 'text-slate-500'
-                                      : getSigTextClass(nonRiichiSig)
+                                      : getSigTextClass(nonRiichiSig, isLowBal)
                                   }`}
                                 >
                                   {formatPercent(bal.nonRiichiDealInRate, 1)}
                                 </div>
-                                <div className={`text-[10px] ${getSigSubTextClass(nonRiichiSig)}`}>
+                                <div
+                                  className={`text-[10px] ${getSigSubTextClass(nonRiichiSig, isLowBal)}`}
+                                >
                                   {nonRiichiSig ? formatSignedPercent(nonRiichiSig.diff, 1) : '—'}
                                 </div>
                               </div>
@@ -1725,12 +1802,14 @@ export function TrendsView({
                                   className={`whitespace-nowrap text-sm font-bold sm:text-base ${
                                     bal.netPointEfficiency === null
                                       ? 'text-slate-500'
-                                      : getSigTextClass(effSig)
+                                      : getSigTextClass(effSig, isLowBal)
                                   }`}
                                 >
                                   {formatSignedInteger(bal.netPointEfficiency)}
                                 </div>
-                                <div className={`text-[10px] ${getSigSubTextClass(effSig)}`}>
+                                <div
+                                  className={`text-[10px] ${getSigSubTextClass(effSig, isLowBal)}`}
+                                >
                                   {effSig ? formatSignedInteger(effSig.diff) : '—'}
                                 </div>
                               </div>
@@ -1758,7 +1837,7 @@ export function TrendsView({
                                   className={`text-base font-bold tabular-nums sm:text-lg ${
                                     bal.lastRate === null
                                       ? 'text-slate-500'
-                                      : getSigTextClass(lastSig)
+                                      : getSigTextClass(lastSig, isLowBal)
                                   }`}
                                 >
                                   {formatPercent(bal.lastRate, 1)}
@@ -1816,37 +1895,62 @@ export function TrendsView({
                   />
                 </div>
                 <p className="mb-3 mt-0.5 text-[11px] text-slate-500">
-                  {baselineSummaryText}（4戦目以降は集約表示・誤差範囲は中立色）
+                  {baselineSummaryText}（白抜き丸/破線枠＝サンプル少、通常灰色＝誤差範囲）
                 </p>
 
                 {/* 1戦目 vs 2戦目以降（連戦）サマリー比較 */}
-                {firstMatch && continued && (
+                {firstMatch && continued && (() => {
+                  const isLowFirst = isLowSampleBucket(firstMatch, isOrderContentMode);
+                  const isLowContinued = isLowSampleBucket(continued, isOrderContentMode);
+                  return (
                   <div className="mb-3 grid grid-cols-2 gap-2.5">
                     {/* 1戦目（新規） */}
-                    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-2.5">
+                    <div
+                      className={`rounded-lg border border-slate-800 bg-slate-900/60 p-2.5 ${
+                        isLowFirst ? 'border-dashed' : ''
+                      }`}
+                    >
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[11px] font-semibold text-slate-200">
                           1戦目（新規）
                         </span>
-                        <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
-                          {firstMatch.matchCount}戦
-                          {firstMatch.roundCount > 0
-                            ? ` (${formatInteger(firstMatch.roundCount)}局)`
-                            : ''}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          {isLowFirst && (
+                            <span
+                              className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-medium text-slate-400 ring-1 ring-slate-700/80"
+                              title="サンプル少"
+                            >
+                              少
+                            </span>
+                          )}
+                          <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
+                            {firstMatch.matchCount}戦
+                            {firstMatch.roundCount > 0
+                              ? ` (${formatInteger(firstMatch.roundCount)}局)`
+                              : ''}
+                          </span>
+                        </div>
                       </div>
                       {isOrderContentMode ? (
                         <>
                           <div className="mt-1.5 grid grid-cols-2 gap-1.5 tabular-nums">
                             <div>
                               <div className="text-[10px] text-slate-500">非立直放銃</div>
-                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  isLowFirst ? 'text-slate-400' : 'text-slate-100'
+                                }`}
+                              >
                                 {formatPercent(firstMatch.nonRiichiDealInRate, 1)}
                               </div>
                             </div>
                             <div>
                               <div className="text-[10px] text-slate-500">調整効率</div>
-                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  isLowFirst ? 'text-slate-400' : 'text-slate-100'
+                                }`}
+                              >
                                 {formatSignedInteger(firstMatch.netPointEfficiency)}
                               </div>
                             </div>
@@ -1862,13 +1966,21 @@ export function TrendsView({
                           <div className="mt-1.5 grid grid-cols-2 gap-1.5 tabular-nums">
                             <div>
                               <div className="text-[10px] text-slate-500">ラス率</div>
-                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  isLowFirst ? 'text-slate-400' : 'text-slate-100'
+                                }`}
+                              >
                                 {formatPercent(firstMatch.lastRate, 1)}
                               </div>
                             </div>
                             <div>
                               <div className="text-[10px] text-slate-500">平均順位</div>
-                              <div className="whitespace-nowrap text-sm font-bold text-slate-100 sm:text-base">
+                              <div
+                                className={`whitespace-nowrap text-sm font-bold sm:text-base ${
+                                  isLowFirst ? 'text-slate-400' : 'text-slate-100'
+                                }`}
+                              >
                                 {formatDecimal(firstMatch.avgRank, 2)}
                               </div>
                             </div>
@@ -1884,6 +1996,8 @@ export function TrendsView({
                     {/* 2戦目以降（連戦） */}
                     <div
                       className={`rounded-lg border bg-slate-900/60 p-2.5 ${
+                        isLowContinued ? 'border-dashed ' : ''
+                      }${
                         sessionAlertBadge?.className.includes('rose')
                           ? 'border-rose-500/40'
                           : sessionAlertBadge?.className.includes('emerald')
@@ -1895,12 +2009,22 @@ export function TrendsView({
                         <span className="text-[11px] font-semibold text-slate-200">
                           2戦目以降（連戦）
                         </span>
-                        <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
-                          {continued.matchCount}戦
-                          {continued.roundCount > 0
-                            ? ` (${formatInteger(continued.roundCount)}局)`
-                            : ''}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          {isLowContinued && (
+                            <span
+                              className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-medium text-slate-400 ring-1 ring-slate-700/80"
+                              title="サンプル少"
+                            >
+                              少
+                            </span>
+                          )}
+                          <span className="whitespace-nowrap text-[10px] text-slate-400 tabular-nums">
+                            {continued.matchCount}戦
+                            {continued.roundCount > 0
+                              ? ` (${formatInteger(continued.roundCount)}局)`
+                              : ''}
+                          </span>
+                        </div>
                       </div>
                       {isOrderContentMode ? (
                         <>
@@ -2026,7 +2150,8 @@ export function TrendsView({
                       )}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
 
               <EChart option={dailyOrderOption} height={275} />
