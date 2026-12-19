@@ -3,6 +3,7 @@ import type {
   DailyStatsRecord,
   GameType,
   MatchRecord,
+  MatchStatsRecord,
   Milestone,
   MilestoneGameType,
   ModeId,
@@ -35,6 +36,16 @@ export interface DailyStatsUpsertInput {
   readonly matchCount: number;
   readonly roundCount: number;
   readonly statsJson: string;
+  readonly extendedStatsJson: string;
+  readonly updatedAt: string;
+}
+
+export interface MatchStatsUpsertInput {
+  readonly uuid: string;
+  readonly gameType: GameType;
+  readonly dateJst: string;
+  readonly modeId: ModeId;
+  readonly roundCount: number;
   readonly extendedStatsJson: string;
   readonly updatedAt: string;
 }
@@ -106,6 +117,16 @@ interface RawDailyStatsRow {
   updated_at: string;
 }
 
+interface RawMatchStatsRow {
+  uuid: string;
+  game_type: GameType;
+  date_jst: string;
+  mode_id: ModeId;
+  round_count: number;
+  extended_stats_json: string;
+  updated_at: string;
+}
+
 interface RawMilestoneRow {
   id: number;
   game_type: MilestoneGameType;
@@ -159,6 +180,18 @@ function mapDailyStatsRow(row: RawDailyStatsRow): DailyStatsRecord {
     matchCount: row.match_count,
     roundCount: row.round_count,
     stats: JSON.parse(row.stats_json) as PlayerStats,
+    extendedStats: JSON.parse(row.extended_stats_json) as PlayerExtendedStats,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapMatchStatsRow(row: RawMatchStatsRow): MatchStatsRecord {
+  return {
+    uuid: row.uuid,
+    gameType: row.game_type,
+    dateJst: row.date_jst,
+    modeId: row.mode_id,
+    roundCount: row.round_count,
     extendedStats: JSON.parse(row.extended_stats_json) as PlayerExtendedStats,
     updatedAt: row.updated_at,
   };
@@ -466,6 +499,115 @@ export class TrackerRepository {
       .prepare(`SELECT * FROM daily_stats WHERE ${sql} ORDER BY date_jst ASC, mode_id ASC`)
       .all(...params) as RawDailyStatsRow[];
     return rows.map(mapDailyStatsRow);
+  }
+
+  getDailyStatsRecord(
+    gameType: GameType,
+    dateJst: string,
+    modeId: ModeId,
+  ): DailyStatsRecord | null {
+    const row = this.db
+      .prepare(
+        'SELECT * FROM daily_stats WHERE game_type = ? AND date_jst = ? AND mode_id = ?',
+      )
+      .get(gameType, dateJst, modeId) as RawDailyStatsRow | undefined;
+    return row ? mapDailyStatsRow(row) : null;
+  }
+
+  countMatchesForDayMode(gameType: GameType, dateJst: string, modeId: ModeId): number {
+    const row = this.db
+      .prepare(
+        'SELECT COUNT(*) AS cnt FROM matches WHERE game_type = ? AND date_jst = ? AND mode_id = ?',
+      )
+      .get(gameType, dateJst, modeId) as { cnt: number };
+    return row.cnt;
+  }
+
+  // --- match_stats ---
+
+  hasMatchStats(uuid: string): boolean {
+    const row = this.db
+      .prepare('SELECT 1 AS found FROM match_stats WHERE uuid = ?')
+      .get(uuid) as { found: number } | undefined;
+    return row !== undefined;
+  }
+
+  upsertMatchStats(input: MatchStatsUpsertInput): void {
+    this.db
+      .prepare(
+        `
+      INSERT INTO match_stats (
+        uuid, game_type, date_jst, mode_id, round_count, extended_stats_json, updated_at
+      ) VALUES (
+        @uuid, @gameType, @dateJst, @modeId, @roundCount, @extendedStatsJson, @updatedAt
+      )
+      ON CONFLICT(uuid) DO UPDATE SET
+        game_type = excluded.game_type,
+        date_jst = excluded.date_jst,
+        mode_id = excluded.mode_id,
+        round_count = excluded.round_count,
+        extended_stats_json = excluded.extended_stats_json,
+        updated_at = excluded.updated_at
+    `,
+      )
+      .run(input);
+  }
+
+  queryMatchStatsByUuids(uuids: readonly string[]): Map<string, MatchStatsRecord> {
+    const result = new Map<string, MatchStatsRecord>();
+    if (uuids.length === 0) {
+      return result;
+    }
+    const CHUNK_SIZE = 500;
+    for (let i = 0; i < uuids.length; i += CHUNK_SIZE) {
+      const chunk = uuids.slice(i, i + CHUNK_SIZE);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const rows = this.db
+        .prepare(`SELECT * FROM match_stats WHERE uuid IN (${placeholders})`)
+        .all(...chunk) as RawMatchStatsRow[];
+      for (const row of rows) {
+        result.set(row.uuid, mapMatchStatsRow(row));
+      }
+    }
+    return result;
+  }
+
+  getMatchesMissingMatchStats(
+    gameType: GameType,
+    options?: {
+      readonly fromDateJst?: string;
+      readonly minEndTimeSec?: number;
+      readonly order?: 'asc' | 'desc';
+    },
+  ): MatchRecord[] {
+    const clauses: string[] = ['m.game_type = ?', 'ms.uuid IS NULL'];
+    const params: unknown[] = [gameType];
+    if (options?.fromDateJst) {
+      clauses.push('m.date_jst >= ?');
+      params.push(options.fromDateJst);
+    }
+    if (options?.minEndTimeSec !== undefined) {
+      clauses.push('m.end_time >= ?');
+      params.push(options.minEndTimeSec);
+    }
+    const orderDir = options?.order === 'asc' ? 'ASC' : 'DESC';
+    const rows = this.db
+      .prepare(
+        `SELECT m.*
+         FROM matches m
+         LEFT JOIN match_stats ms ON ms.uuid = m.uuid
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY m.start_time ${orderDir}`,
+      )
+      .all(...params) as RawMatchRow[];
+    return rows.map((r) => mapMatchRow(r, false));
+  }
+
+  countMatchStats(gameType: GameType): number {
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM match_stats WHERE game_type = ?')
+      .get(gameType) as { cnt: number };
+    return row.cnt;
   }
 
   // --- milestones ---

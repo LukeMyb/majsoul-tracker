@@ -45,6 +45,7 @@ import type {
   MatchRankEvent,
   MatchRecord,
   MatchSeriesPoint,
+  MatchStatsRecord,
   MilestonesResponse,
   ModeId,
   OverviewResponse,
@@ -220,9 +221,16 @@ interface PeriodQueryParams {
   readonly includeRawJson?: boolean;
 }
 
+interface ExtendedStatEntry {
+  readonly dateJst: string;
+  readonly modeId: ModeId;
+  readonly stats: PlayerExtendedStats;
+}
+
 interface ResolvedPeriodData {
   readonly ascMatches: MatchRecord[];
   readonly dailyStats: DailyStatsRecord[];
+  readonly extendedStatEntries: ExtendedStatEntry[];
   readonly extendedStatsList: PlayerExtendedStats[];
   readonly resolvedFrom: string | null;
   readonly resolvedTo: string | null;
@@ -252,6 +260,7 @@ function resolvePeriodData(
       return {
         ascMatches: [],
         dailyStats: [],
+        extendedStatEntries: [],
         extendedStatsList: [],
         resolvedFrom: null,
         resolvedTo: null,
@@ -268,32 +277,99 @@ function resolvePeriodData(
       to: maxDate,
     });
 
-    const selectedCountByKey = new Map<string, number>();
-    for (const m of ascMatches) {
-      const key = `${m.dateJst}#${m.modeId}`;
-      selectedCountByKey.set(key, (selectedCountByKey.get(key) ?? 0) + 1);
+    const dailyByKey = new Map<string, DailyStatsRecord>();
+    for (const d of rawDailyStats) {
+      dailyByKey.set(`${d.dateJst}#${d.modeId}`, d);
     }
 
-    const dailyStats: DailyStatsRecord[] = [];
-    const extendedStatsList: PlayerExtendedStats[] = [];
-    let hasPartialDayScaling = false;
-    for (const d of rawDailyStats) {
-      const selectedCount = selectedCountByKey.get(`${d.dateJst}#${d.modeId}`) ?? 0;
-      if (selectedCount <= 0) continue;
-      dailyStats.push(d);
-      if (d.matchCount > 0 && selectedCount < d.matchCount) {
-        hasPartialDayScaling = true;
-        const ratio = selectedCount / d.matchCount;
-        extendedStatsList.push(scaleExtendedStats(d.extendedStats, ratio, { minCount: 1 }));
+    const selectedMatchesByKey = new Map<string, MatchRecord[]>();
+    for (const m of ascMatches) {
+      const key = `${m.dateJst}#${m.modeId}`;
+      const list = selectedMatchesByKey.get(key);
+      if (list) {
+        list.push(m);
       } else {
-        extendedStatsList.push(d.extendedStats);
+        selectedMatchesByKey.set(key, [m]);
+      }
+    }
+
+    // 同日同卓の一部のみ抽出された日（または daily_stats 未存在の日）だけ match_stats を一括参照
+    const partialDayUuids: string[] = [];
+    for (const [key, groupMatches] of selectedMatchesByKey.entries()) {
+      const daily = dailyByKey.get(key);
+      const isFullDay = daily !== undefined && daily.matchCount > 0 && groupMatches.length >= daily.matchCount;
+      if (!isFullDay) {
+        for (const m of groupMatches) {
+          partialDayUuids.push(m.uuid);
+        }
+      }
+    }
+    const matchStatsByUuid =
+      partialDayUuids.length > 0
+        ? repo.queryMatchStatsByUuids(partialDayUuids)
+        : new Map<string, MatchStatsRecord>();
+
+    const sortedKeys = [...selectedMatchesByKey.keys()].sort((a, b) => a.localeCompare(b));
+    const dailyStats: DailyStatsRecord[] = [];
+    const extendedStatEntries: ExtendedStatEntry[] = [];
+    let hasPartialDayScaling = false;
+
+    for (const key of sortedKeys) {
+      const groupMatches = selectedMatchesByKey.get(key)!;
+      const daily = dailyByKey.get(key);
+      const isFullDay = daily !== undefined && daily.matchCount > 0 && groupMatches.length >= daily.matchCount;
+
+      if (isFullDay) {
+        dailyStats.push(daily);
+        extendedStatEntries.push({
+          dateJst: daily.dateJst,
+          modeId: daily.modeId,
+          stats: daily.extendedStats,
+        });
+        continue;
+      }
+
+      const allMatchStatsAvailable = groupMatches.every((m) => matchStatsByUuid.has(m.uuid));
+      if (allMatchStatsAvailable) {
+        if (daily) {
+          dailyStats.push(daily);
+        }
+        for (const m of groupMatches) {
+          const ms = matchStatsByUuid.get(m.uuid)!;
+          extendedStatEntries.push({
+            dateJst: m.dateJst,
+            modeId: m.modeId,
+            stats: ms.extendedStats,
+          });
+        }
+        continue;
+      }
+
+      if (daily) {
+        dailyStats.push(daily);
+        if (daily.matchCount > 0 && groupMatches.length < daily.matchCount) {
+          hasPartialDayScaling = true;
+          const ratio = groupMatches.length / daily.matchCount;
+          extendedStatEntries.push({
+            dateJst: daily.dateJst,
+            modeId: daily.modeId,
+            stats: scaleExtendedStats(daily.extendedStats, ratio, { minCount: 1 }),
+          });
+        } else {
+          extendedStatEntries.push({
+            dateJst: daily.dateJst,
+            modeId: daily.modeId,
+            stats: daily.extendedStats,
+          });
+        }
       }
     }
 
     return {
       ascMatches,
       dailyStats,
-      extendedStatsList,
+      extendedStatEntries,
+      extendedStatsList: extendedStatEntries.map((e) => e.stats),
       resolvedFrom: minDate,
       resolvedTo: maxDate,
       hasPartialDayScaling,
@@ -303,10 +379,16 @@ function resolvePeriodData(
   const filter = { gameType, from, to, modeIds };
   const ascMatches = repo.queryMatches(filter, { order: 'asc', includeRawJson });
   const dailyStats = repo.queryDailyStats(filter);
+  const extendedStatEntries: ExtendedStatEntry[] = dailyStats.map((d) => ({
+    dateJst: d.dateJst,
+    modeId: d.modeId,
+    stats: d.extendedStats,
+  }));
   return {
     ascMatches,
     dailyStats,
-    extendedStatsList: dailyStats.map((d) => d.extendedStats),
+    extendedStatEntries,
+    extendedStatsList: extendedStatEntries.map((e) => e.stats),
     resolvedFrom: from ?? null,
     resolvedTo: to ?? null,
     hasPartialDayScaling: false,
@@ -1524,16 +1606,14 @@ export function createApp(deps: ServerDependencies): Hono {
       entry.matches.push(m);
     }
 
-    for (let i = 0; i < resolved.dailyStats.length; i += 1) {
-      const d = resolved.dailyStats[i]!;
-      const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
-      const key = getBucketKey(d.dateJst, granularity);
+    for (const statEntry of resolved.extendedStatEntries) {
+      const key = getBucketKey(statEntry.dateJst, granularity);
       let entry = bucketMap.get(key);
       if (!entry) {
         entry = { matches: [], stats: [] };
         bucketMap.set(key, entry);
       }
-      entry.stats.push(extStat);
+      entry.stats.push(statEntry.stats);
     }
 
     const sortedKeys = [...bucketMap.keys()].sort((a, b) => a.localeCompare(b));
@@ -1624,36 +1704,46 @@ export function createApp(deps: ServerDependencies): Hono {
     }
     const baselineMode: AnalysisBaselineMode = rawBaseline;
 
-    const { resolved, allResolved } = dbManager.withPlayerRepo(pid.value, (repo) => ({
-      resolved: resolvePeriodData(repo, {
-        gameType: gt.value,
-        from: from.value,
-        to: to.value,
-        recent: recent.value,
-        skip: skip.value,
-        modeIds: modes.value,
-      }),
-      allResolved:
-        baselineMode === 'self'
-          ? resolvePeriodData(repo, {
-              gameType: gt.value,
-              modeIds: modes.value,
-            })
-          : null,
-    }));
+    const { resolved, allResolved, chunkMatchStatsByUuid } = dbManager.withPlayerRepo(
+      pid.value,
+      (repo) => {
+        const resData = resolvePeriodData(repo, {
+          gameType: gt.value,
+          from: from.value,
+          to: to.value,
+          recent: recent.value,
+          skip: skip.value,
+          modeIds: modes.value,
+        });
+        const allResData =
+          baselineMode === 'self'
+            ? resolvePeriodData(repo, {
+                gameType: gt.value,
+                modeIds: modes.value,
+              })
+            : null;
+        const matchStatsMap =
+          bucketMode === 'match' && resData.ascMatches.length > 0
+            ? repo.queryMatchStatsByUuids(resData.ascMatches.map((m) => m.uuid))
+            : new Map<string, MatchStatsRecord>();
+        return {
+          resolved: resData,
+          allResolved: allResData,
+          chunkMatchStatsByUuid: matchStatsMap,
+        };
+      },
+    );
 
     const buildModeWeights = (
-      dailyStats: readonly DailyStatsRecord[],
-      extendedStatsList: readonly PlayerExtendedStats[],
+      entries: readonly ExtendedStatEntry[],
       matches: readonly MatchRecord[],
     ): Map<ModeId, number> => {
       const weights = new Map<ModeId, number>();
       let total = 0;
-      for (let i = 0; i < dailyStats.length; i += 1) {
-        const d = dailyStats[i]!;
-        const c = (extendedStatsList[i] ?? d.extendedStats).count;
+      for (const entry of entries) {
+        const c = entry.stats.count;
         if (Number.isFinite(c) && c > 0) {
-          weights.set(d.modeId, (weights.get(d.modeId) ?? 0) + c);
+          weights.set(entry.modeId, (weights.get(entry.modeId) ?? 0) + c);
           total += c;
         }
       }
@@ -1666,8 +1756,7 @@ export function createApp(deps: ServerDependencies): Hono {
     };
 
     const summaryModeWeights = buildModeWeights(
-      resolved.dailyStats,
-      resolved.extendedStatsList,
+      resolved.extendedStatEntries,
       resolved.ascMatches,
     );
 
@@ -1683,8 +1772,7 @@ export function createApp(deps: ServerDependencies): Hono {
       baselineRoundCount = allExt.roundCount;
       if (allExt.roundCount > 0) {
         const allModeWeights = buildModeWeights(
-          allResolved.dailyStats,
-          allResolved.extendedStatsList,
+          allResolved.extendedStatEntries,
           allResolved.ascMatches,
         );
         baseline = buildSelfBaseline(gt.value, modes.value, allBasic, allExt, allModeWeights);
@@ -1715,21 +1803,51 @@ export function createApp(deps: ServerDependencies): Hono {
         const chunk = resolved.ascMatches.slice(offset, offset + effectiveMatchStep);
         const startMatchIndex = offset + 1;
         const endMatchIndex = offset + chunk.length;
-        const chunkCountByKey = new Map<string, number>();
+        const chunkMatchesByKey = new Map<string, MatchRecord[]>();
         for (const m of chunk) {
           const key = `${m.dateJst}#${m.modeId}`;
-          chunkCountByKey.set(key, (chunkCountByKey.get(key) ?? 0) + 1);
+          const list = chunkMatchesByKey.get(key);
+          if (list) {
+            list.push(m);
+          } else {
+            chunkMatchesByKey.set(key, [m]);
+          }
         }
 
         const chunkExtStats: PlayerExtendedStats[] = [];
         const chunkModeWeights = new Map<ModeId, number>();
         let chunkRoundWeightTotal = 0;
-        for (const [key, cnt] of chunkCountByKey.entries()) {
+        for (const [key, keyMatches] of chunkMatchesByKey.entries()) {
           const d = dailyByKey.get(key);
-          if (!d || d.extendedStats.count <= 0) continue;
-          const denom = Math.max(d.matchCount, selectedTotalByKey.get(key) ?? 0);
-          if (denom <= 0) continue;
-          const ratio = cnt / denom;
+          const denom = Math.max(d?.matchCount ?? 0, selectedTotalByKey.get(key) ?? 0);
+          const isFullDay = d !== undefined && d.extendedStats.count > 0 && denom > 0 && keyMatches.length >= denom;
+          if (isFullDay) {
+            chunkExtStats.push(d.extendedStats);
+            chunkModeWeights.set(
+              d.modeId,
+              (chunkModeWeights.get(d.modeId) ?? 0) + d.extendedStats.count,
+            );
+            chunkRoundWeightTotal += d.extendedStats.count;
+            continue;
+          }
+
+          if (keyMatches.every((m) => chunkMatchStatsByUuid.has(m.uuid))) {
+            for (const m of keyMatches) {
+              const ms = chunkMatchStatsByUuid.get(m.uuid)!;
+              chunkExtStats.push(ms.extendedStats);
+              if (ms.extendedStats.count > 0) {
+                chunkModeWeights.set(
+                  m.modeId,
+                  (chunkModeWeights.get(m.modeId) ?? 0) + ms.extendedStats.count,
+                );
+                chunkRoundWeightTotal += ms.extendedStats.count;
+              }
+            }
+            continue;
+          }
+
+          if (!d || d.extendedStats.count <= 0 || denom <= 0) continue;
+          const ratio = keyMatches.length / denom;
           const scaled = scaleExtendedStats(d.extendedStats, ratio, { minCount: 1 });
           chunkExtStats.push(scaled);
           chunkModeWeights.set(d.modeId, (chunkModeWeights.get(d.modeId) ?? 0) + scaled.count);
@@ -1768,44 +1886,41 @@ export function createApp(deps: ServerDependencies): Hono {
     } else {
       const bucketMap = new Map<
         string,
-        { matches: MatchRecord[]; dailyStats: DailyStatsRecord[]; stats: PlayerExtendedStats[] }
+        { matches: MatchRecord[]; statEntries: ExtendedStatEntry[] }
       >();
 
       for (const m of resolved.ascMatches) {
         const key = getBucketKey(m.dateJst, granularity);
         let entry = bucketMap.get(key);
         if (!entry) {
-          entry = { matches: [], dailyStats: [], stats: [] };
+          entry = { matches: [], statEntries: [] };
           bucketMap.set(key, entry);
         }
         entry.matches.push(m);
       }
 
-      for (let i = 0; i < resolved.dailyStats.length; i += 1) {
-        const d = resolved.dailyStats[i]!;
-        const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
-        const key = getBucketKey(d.dateJst, granularity);
+      for (const statEntry of resolved.extendedStatEntries) {
+        const key = getBucketKey(statEntry.dateJst, granularity);
         let entry = bucketMap.get(key);
         if (!entry) {
-          entry = { matches: [], dailyStats: [], stats: [] };
+          entry = { matches: [], statEntries: [] };
           bucketMap.set(key, entry);
         }
-        entry.dailyStats.push(d);
-        entry.stats.push(extStat);
+        entry.statEntries.push(statEntry);
       }
 
       const sortedKeys = [...bucketMap.keys()].sort((a, b) => a.localeCompare(b));
       points = sortedKeys.map((bucket) => {
         const entry = bucketMap.get(bucket)!;
         const basic = aggregateMatches(gt.value, entry.matches);
-        const ext = aggregateExtendedStatsForAnalysis(entry.stats);
+        const ext = aggregateExtendedStatsForAnalysis(entry.statEntries.map((s) => s.stats));
         const hasStats = ext.roundCount > 0 || basic.matchCount > 0;
         const pointBaseline =
           effectiveBaselineMode === 'room'
             ? buildRoomBaseline(
                 gt.value,
                 modes.value,
-                buildModeWeights(entry.dailyStats, entry.stats, entry.matches),
+                buildModeWeights(entry.statEntries, entry.matches),
               )
             : baseline;
         const snap = hasStats
@@ -1886,15 +2001,13 @@ export function createApp(deps: ServerDependencies): Hono {
       entry.matchCount += 1;
     }
 
-    for (let i = 0; i < resolved.dailyStats.length; i += 1) {
-      const d = resolved.dailyStats[i]!;
-      const extStat = resolved.extendedStatsList[i] ?? d.extendedStats;
-      let entry = dayMap.get(d.dateJst);
+    for (const statEntry of resolved.extendedStatEntries) {
+      let entry = dayMap.get(statEntry.dateJst);
       if (!entry) {
         entry = { matchCount: 0, extendedStatsList: [] };
-        dayMap.set(d.dateJst, entry);
+        dayMap.set(statEntry.dateJst, entry);
       }
-      entry.extendedStatsList.push(extStat);
+      entry.extendedStatsList.push(statEntry.stats);
     }
 
     const dailyInputs: StyleShiftDailyInput[] = [...dayMap.entries()]

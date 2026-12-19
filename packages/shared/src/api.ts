@@ -219,7 +219,7 @@ export type CollectorJobStatus =
 
 export interface CollectorJobProgress {
   readonly gameType: GameType;
-  readonly phase: 'records' | 'daily_stats' | 'done';
+  readonly phase: 'records' | 'daily_stats' | 'match_stats' | 'done';
   readonly fetchedMatches: number;
   readonly newMatches: number;
   readonly processedDays: number;

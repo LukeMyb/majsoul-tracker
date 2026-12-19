@@ -136,6 +136,16 @@ export interface DailyStatsRecord {
   readonly updatedAt: string;
 }
 
+export interface MatchStatsRecord {
+  readonly uuid: string;
+  readonly gameType: GameType;
+  readonly dateJst: string;
+  readonly modeId: ModeId;
+  readonly roundCount: number;
+  readonly extendedStats: PlayerExtendedStats;
+  readonly updatedAt: string;
+}
+
 export type MilestoneGameType = GameType | 'all';
 
 export interface Milestone {

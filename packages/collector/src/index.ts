@@ -23,6 +23,7 @@ export { TrackerRepository } from './db/repository.js';
 export type {
   DailyStatsUpsertInput,
   DateRange,
+  MatchStatsUpsertInput,
   MatchUpsertInput,
   MilestoneCreateInput,
   MilestoneUpdateInput,

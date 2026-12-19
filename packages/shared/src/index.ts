@@ -65,6 +65,7 @@ export {
 export type {
   DailyStatsRecord,
   MatchRecord,
+  MatchStatsRecord,
   Milestone,
   MilestoneGameType,
   PlayerExtendedStats,

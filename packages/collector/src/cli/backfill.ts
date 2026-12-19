@@ -13,6 +13,7 @@ interface ParsedArgs {
   readonly fromDateJst?: string;
   readonly force: boolean;
   readonly skipRecords: boolean;
+  readonly skipMatchStats: boolean;
 }
 
 function parsePlayerIdValue(val: string): number {
@@ -34,6 +35,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let fromDateJst: string | undefined;
   let force = false;
   let skipRecords = false;
+  let skipMatchStats = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -41,6 +43,8 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       force = true;
     } else if (arg === '--skip-records') {
       skipRecords = true;
+    } else if (arg === '--skip-match-stats') {
+      skipMatchStats = true;
     } else if (arg === '--player-id' && argv[i + 1]) {
       playerIdArg = parsePlayerIdValue(argv[i + 1]!);
       i += 1;
@@ -80,7 +84,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       continue;
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        'Usage: pnpm collector:backfill [-- --player-id <ID> --name <名前> --memo <メモ> --game-type pl3|pl4|all --from YYYY-MM-DD --force --skip-records]',
+        'Usage: pnpm collector:backfill [-- --player-id <ID> --name <名前> --memo <メモ> --game-type pl3|pl4|all --from YYYY-MM-DD --force --skip-records --skip-match-stats]',
       );
       process.exit(0);
     }
@@ -90,7 +94,16 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     throw new Error(`--from には YYYY-MM-DD 形式で指定してください (受信: ${fromDateJst})`);
   }
 
-  return { playerIdArg, nameArg, memoArg, gameTypeArg, fromDateJst, force, skipRecords };
+  return {
+    playerIdArg,
+    nameArg,
+    memoArg,
+    gameTypeArg,
+    fromDateJst,
+    force,
+    skipRecords,
+    skipMatchStats,
+  };
 }
 
 async function main(): Promise<void> {
@@ -138,6 +151,7 @@ async function main(): Promise<void> {
           fromDateJst: args.fromDateJst,
           force: args.force,
           skipRecords: args.skipRecords,
+          skipMatchStats: args.skipMatchStats,
         });
         if (result.status === 'rate_limited' || result.status === 'error') {
           process.exitCode = 1;

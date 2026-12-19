@@ -381,5 +381,74 @@ describe('syncGameType & backfillGameType daily_stats consistency', () => {
     expect(res.updatedDaysCount).toBe(1);
     expect(res.skippedDaysCount).toBe(0);
     expect(repo.getDailyStatsMatchCount('pl3', '2026-12-14', 24)).toBe(2);
+    expect(repo.hasMatchStats('bf-1')).toBe(true);
+    expect(repo.hasMatchStats('bf-2')).toBe(true);
+  });
+
+  it('syncGameType reuses daily_stats for single-match days and fetches per-match stats for multi-match days', async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const today = todayJst();
+    const extCalls: FetchStatsParams[] = [];
+
+    const mockClient = {
+      async fetchPlayerRecords() {
+        return makeOkResponse([
+          {
+            modeId: 9,
+            uuid: 'pl4-m1',
+            startTime: nowSec - 3000,
+            endTime: nowSec - 2000,
+            players: [
+              { accountId: PLAYER_ID, nickname: 'me', level: 10302, score: 45000, gradingScore: 100 },
+              { accountId: 1, nickname: 'B', level: 10302, score: 25000, gradingScore: 0 },
+              { accountId: 2, nickname: 'C', level: 10302, score: 20000, gradingScore: -20 },
+              { accountId: 3, nickname: 'D', level: 10302, score: 10000, gradingScore: -80 },
+            ],
+          },
+          {
+            modeId: 9,
+            uuid: 'pl4-m2',
+            startTime: nowSec - 1500,
+            endTime: nowSec - 500,
+            players: [
+              { accountId: PLAYER_ID, nickname: 'me', level: 10302, score: 12700, gradingScore: -127 },
+              { accountId: 1, nickname: 'B', level: 10302, score: 40000, gradingScore: 90 },
+              { accountId: 2, nickname: 'C', level: 10302, score: 27300, gradingScore: 30 },
+              { accountId: 3, nickname: 'D', level: 10302, score: 20000, gradingScore: 7 },
+            ],
+          },
+        ]);
+      },
+      async fetchPlayerStats() {
+        return makeOkResponse({
+          count: 2,
+          rank_rates: [0.5, 0, 0, 0.5],
+          rank_avg_score: [45000, null, null, 12700],
+          avg_rank: 2.5,
+          negative_rate: 0,
+          id: PLAYER_ID,
+        });
+      },
+      async fetchPlayerExtendedStats(_gt: string, params: FetchStatsParams) {
+        extCalls.push(params);
+        if (params.startMs === (nowSec - 3000) * 1000 && params.endMs === (nowSec - 2000) * 1000) {
+          return makeOkResponse({ count: 10, 和牌率: 0.4, 立直和了: 2, 副露和了: 2 });
+        }
+        if (params.startMs === (nowSec - 1500) * 1000 && params.endMs === (nowSec - 500) * 1000) {
+          return makeOkResponse({ count: 8, 和牌率: 0.25, 放铳率: 0.5, 立直和了: 1, 副露和了: 1, 放铳至立直: 2, 放铳至副露: 2 });
+        }
+        return makeOkResponse({ count: 18, 和牌率: 6 / 18, 放铳率: 4 / 18, 立直和了: 3, 副露和了: 3, 放铳至立直: 2, 放铳至副露: 2 });
+      },
+    } as unknown as AmaeApiClient;
+
+    const res = await syncGameType(repo, mockClient, PLAYER_ID, 'pl4', silentLogger);
+    expect(res.status).toBe('success');
+    // 1回は daily_stats、残り2回は各試合の match_stats
+    expect(extCalls).toHaveLength(3);
+    const saved = repo.queryMatchStatsByUuids(['pl4-m1', 'pl4-m2']);
+    expect(saved.get('pl4-m1')?.roundCount).toBe(10);
+    expect(saved.get('pl4-m2')?.roundCount).toBe(8);
+    expect(saved.get('pl4-m2')?.extendedStats['放铳至立直']).toBe(2);
+    expect(saved.get('pl4-m2')?.dateJst).toBe(today);
   });
 });

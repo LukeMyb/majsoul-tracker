@@ -40,6 +40,19 @@ CREATE TABLE IF NOT EXISTS daily_stats (
   PRIMARY KEY (game_type, date_jst, mode_id)
 );
 
+CREATE TABLE IF NOT EXISTS match_stats (
+  uuid TEXT PRIMARY KEY,
+  game_type TEXT NOT NULL,
+  date_jst TEXT NOT NULL,
+  mode_id INTEGER NOT NULL,
+  round_count INTEGER NOT NULL,
+  extended_stats_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_match_stats_game_date_mode
+  ON match_stats (game_type, date_jst, mode_id);
+
 CREATE TABLE IF NOT EXISTS milestones (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   game_type TEXT NOT NULL,

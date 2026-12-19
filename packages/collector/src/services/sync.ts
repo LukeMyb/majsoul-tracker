@@ -12,6 +12,7 @@ import {
 import type {
   CollectorJobProgress,
   GameType,
+  MatchRecord,
   ModeId,
   PlayerRecord,
   SyncStatus,
@@ -45,6 +46,7 @@ export interface BackfillOptions {
   readonly fromDateJst?: string;
   readonly force?: boolean;
   readonly skipRecords?: boolean;
+  readonly skipMatchStats?: boolean;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: CollectorJobProgress) => void;
 }
@@ -192,6 +194,85 @@ async function fetchAndSaveDailyStats(
   return { status: 'ok', updated: true };
 }
 
+async function fetchAndSaveMatchStats(
+  repo: TrackerRepository,
+  client: AmaeApiClient,
+  playerId: number,
+  gameType: GameType,
+  match: Pick<MatchRecord, 'uuid' | 'startTime' | 'endTime' | 'dateJst' | 'modeId'>,
+  options: { readonly force?: boolean; readonly logger?: SyncLogger } = {},
+): Promise<
+  | { status: 'ok'; updated: boolean; reusedDaily: boolean }
+  | { status: 'rate_limited' | 'error'; message: string }
+> {
+  const force = options.force ?? false;
+  const logger = options.logger ?? defaultLogger;
+
+  if (!force && repo.hasMatchStats(match.uuid)) {
+    return { status: 'ok', updated: false, reusedDaily: false };
+  }
+
+  // 同日同卓が1試合のみかつ daily_stats が1戦分として取得済みの場合は API コールを節約して流用する
+  if (!force && repo.countMatchesForDayMode(gameType, match.dateJst, match.modeId) === 1) {
+    const daily = repo.getDailyStatsRecord(gameType, match.dateJst, match.modeId);
+    if (daily && daily.matchCount === 1 && daily.roundCount > 0) {
+      repo.upsertMatchStats({
+        uuid: match.uuid,
+        gameType,
+        dateJst: match.dateJst,
+        modeId: match.modeId,
+        roundCount: daily.roundCount,
+        extendedStatsJson: JSON.stringify(daily.extendedStats),
+        updatedAt: new Date().toISOString(),
+      });
+      return { status: 'ok', updated: true, reusedDaily: true };
+    }
+  }
+
+  const startMs = match.startTime * 1000;
+  const endMs = Math.max(match.startTime, match.endTime) * 1000;
+  const extRes = await client.fetchPlayerExtendedStats(gameType, {
+    playerId,
+    startMs,
+    endMs,
+    modeIds: [match.modeId],
+  });
+  const extFail = checkFailureStatus(
+    extRes,
+    `${gameType} player_extended_stats (match=${match.uuid}, ${match.dateJst}, mode=${match.modeId})`,
+  );
+  if (extFail) {
+    return extFail;
+  }
+
+  const parsedExt = PlayerExtendedStatsSchema.safeParse(extRes.data);
+  if (!parsedExt.success) {
+    return {
+      status: 'error',
+      message: `${gameType} player_extended_stats スキーマ検証失敗 (match=${match.uuid}): ${parsedExt.error.message}`,
+    };
+  }
+
+  if (parsedExt.data.count <= 0) {
+    logger.warn(
+      `[sync:${gameType}] match_stats ${match.uuid} (${match.dateJst}, mode=${match.modeId}): 局数が 0 のため保存をスキップ`,
+    );
+    return { status: 'ok', updated: false, reusedDaily: false };
+  }
+
+  repo.upsertMatchStats({
+    uuid: match.uuid,
+    gameType,
+    dateJst: match.dateJst,
+    modeId: match.modeId,
+    roundCount: parsedExt.data.count,
+    extendedStatsJson: JSON.stringify(parsedExt.data),
+    updatedAt: new Date().toISOString(),
+  });
+
+  return { status: 'ok', updated: true, reusedDaily: false };
+}
+
 export async function syncGameType(
   repo: TrackerRepository,
   client: AmaeApiClient,
@@ -334,7 +415,28 @@ export async function syncGameType(
     (a, b) => a.dateJst.localeCompare(b.dateJst) || a.modeId - b.modeId,
   );
 
-  if (newMatches.length === 0 && targets.length === 0) {
+  // 新規対局＋直近24時間以内で match_stats 未取得の対局を試合単位スタッツ取得対象に含める
+  const matchStatsTargetMap = new Map<
+    string,
+    Pick<MatchRecord, 'uuid' | 'startTime' | 'endTime' | 'dateJst' | 'modeId'>
+  >();
+  for (const m of newMatches) {
+    matchStatsTargetMap.set(m.uuid, m);
+  }
+  const recentMissingMatchStats = repo.getMatchesMissingMatchStats(gameType, {
+    minEndTimeSec: Math.floor((Date.now() - STALE_DAILY_STATS_RETRY_WINDOW_MS) / 1000),
+    order: 'asc',
+  });
+  for (const m of recentMissingMatchStats) {
+    if (!matchStatsTargetMap.has(m.uuid)) {
+      matchStatsTargetMap.set(m.uuid, m);
+    }
+  }
+  const matchStatsTargets = [...matchStatsTargetMap.values()].sort(
+    (a, b) => a.startTime - b.startTime,
+  );
+
+  if (newMatches.length === 0 && targets.length === 0 && matchStatsTargets.length === 0) {
     const msg = '新規対局なし';
     repo.insertSyncLog({
       gameType,
@@ -393,7 +495,39 @@ export async function syncGameType(
     }
   }
 
-  const msg = `新規対局 ${newMatches.length} 件、日別スタッツ ${updatedDaysCount} 件を更新`;
+  let updatedMatchStatsCount = 0;
+  for (const [idx, match] of matchStatsTargets.entries()) {
+    logger.info(
+      `[sync:${gameType}] match_stats 取得 (${idx + 1}/${matchStatsTargets.length}): ${match.dateJst} mode=${match.modeId} (${match.uuid})`,
+    );
+    const matchStatRes = await fetchAndSaveMatchStats(repo, client, playerId, gameType, match, {
+      logger,
+    });
+    if (matchStatRes.status !== 'ok') {
+      repo.insertSyncLog({
+        gameType,
+        runType: 'sync',
+        status: matchStatRes.status,
+        newMatchesCount: newMatches.length,
+        updatedDaysCount,
+        message: matchStatRes.message,
+      });
+      logger.error(`[sync:${gameType}] 中断: ${matchStatRes.message}`);
+      return {
+        gameType,
+        status: matchStatRes.status,
+        newMatchesCount: newMatches.length,
+        updatedDaysCount,
+        skippedDaysCount: 0,
+        message: matchStatRes.message,
+      };
+    }
+    if (matchStatRes.updated) {
+      updatedMatchStatsCount += 1;
+    }
+  }
+
+  const msg = `新規対局 ${newMatches.length} 件、日別スタッツ ${updatedDaysCount} 件、試合別スタッツ ${updatedMatchStatsCount} 件を更新`;
   repo.insertSyncLog({
     gameType,
     runType: 'sync',
@@ -429,6 +563,7 @@ export async function backfillGameType(
   let cursorEndMs = Date.now();
   const force = options.force ?? false;
   const skipRecords = options.skipRecords ?? false;
+  const skipMatchStats = options.skipMatchStats ?? false;
 
   let totalNewMatches = 0;
   let totalFetchedMatches = 0;
@@ -694,7 +829,121 @@ export async function backfillGameType(
     });
   }
 
-  const msg = `新規対局 ${totalNewMatches} 件、日別スタッツ ${updatedDaysCount} 件更新（既存スキップ ${skippedDaysCount} 件）`;
+  let updatedMatchStatsCount = 0;
+  let reusedMatchStatsCount = 0;
+  if (!skipMatchStats) {
+    const targetMatches = force
+      ? repo.queryMatches({ gameType, from: options.fromDateJst }, { order: 'desc' })
+      : repo.getMatchesMissingMatchStats(gameType, {
+          fromDateJst: options.fromDateJst,
+          order: 'desc',
+        });
+
+    if (targetMatches.length > 0) {
+      logger.info(
+        `[backfill:${gameType}] 試合別スタッツ取得対象: ${targetMatches.length} 件（新しい対局から順に取得）`,
+      );
+      emitProgress({
+        gameType,
+        phase: 'match_stats',
+        fetchedMatches: totalFetchedMatches,
+        newMatches: totalNewMatches,
+        processedDays: 0,
+        totalDays: targetMatches.length,
+        skippedDays: skippedDaysCount,
+        message: `試合別スタッツ取得準備中 (0/${targetMatches.length})`,
+      });
+
+      for (const [idx, match] of targetMatches.entries()) {
+        if (options.signal?.aborted) {
+          const msg = `中断されました（新規対局 ${totalNewMatches} 件、日別スタッツ ${updatedDaysCount} 件、試合別スタッツ ${updatedMatchStatsCount}/${targetMatches.length} 件更新）`;
+          repo.insertSyncLog({
+            gameType,
+            runType: 'backfill',
+            status: 'cancelled',
+            newMatchesCount: totalNewMatches,
+            updatedDaysCount,
+            message: msg,
+          });
+          logger.warn(`[backfill:${gameType}] ${msg}`);
+          return {
+            gameType,
+            status: 'cancelled',
+            newMatchesCount: totalNewMatches,
+            updatedDaysCount,
+            skippedDaysCount,
+            message: msg,
+          };
+        }
+
+        emitProgress({
+          gameType,
+          phase: 'match_stats',
+          fetchedMatches: totalFetchedMatches,
+          newMatches: totalNewMatches,
+          processedDays: idx,
+          totalDays: targetMatches.length,
+          skippedDays: skippedDaysCount,
+          message: `試合別スタッツ取得中 (${idx + 1}/${targetMatches.length}): ${match.dateJst}`,
+        });
+
+        const matchStatRes = await fetchAndSaveMatchStats(repo, client, playerId, gameType, match, {
+          force,
+          logger,
+        });
+
+        if (matchStatRes.status !== 'ok') {
+          repo.insertSyncLog({
+            gameType,
+            runType: 'backfill',
+            status: matchStatRes.status,
+            newMatchesCount: totalNewMatches,
+            updatedDaysCount,
+            message: matchStatRes.message,
+          });
+          logger.error(
+            `[backfill:${gameType}] 中断 (次回再実行で続きから再開可能): ${matchStatRes.message}`,
+          );
+          return {
+            gameType,
+            status: matchStatRes.status,
+            newMatchesCount: totalNewMatches,
+            updatedDaysCount,
+            skippedDaysCount,
+            message: matchStatRes.message,
+          };
+        }
+
+        if (matchStatRes.updated) {
+          updatedMatchStatsCount += 1;
+          if (matchStatRes.reusedDaily) {
+            reusedMatchStatsCount += 1;
+          } else {
+            logger.info(
+              `[backfill:${gameType}] match_stats 取得 (${idx + 1}/${targetMatches.length}): ${match.dateJst} mode=${match.modeId} (${match.uuid})`,
+            );
+          }
+        }
+
+        emitProgress({
+          gameType,
+          phase: 'match_stats',
+          fetchedMatches: totalFetchedMatches,
+          newMatches: totalNewMatches,
+          processedDays: idx + 1,
+          totalDays: targetMatches.length,
+          skippedDays: skippedDaysCount,
+          message: `試合別スタッツ取得中 (${idx + 1}/${targetMatches.length}): ${match.dateJst}`,
+        });
+      }
+    }
+  }
+
+  const matchStatsSummary =
+    updatedMatchStatsCount > 0
+      ? `、試合別スタッツ ${updatedMatchStatsCount} 件更新${reusedMatchStatsCount > 0 ? `（うち日別流用 ${reusedMatchStatsCount} 件）` : ''}`
+      : '';
+  const msg = `新規対局 ${totalNewMatches} 件、日別スタッツ ${updatedDaysCount} 件更新（既存スキップ ${skippedDaysCount} 件）${matchStatsSummary}`;
   emitProgress({
     gameType,
     phase: 'done',

@@ -1793,5 +1793,59 @@ describe('server REST API', () => {
     const uraDora = lsBody.summary.luckFactors.find((f) => f.id === 'uraDoraRate');
     expect(ippatsu?.sampleSize).toBe(1);
     expect(uraDora?.sampleSize).toBe(1);
+
+    // match_stats を保存すると、同じ recent=1 が按分ではなく 1 試合の実測値 (8局・和了2回・放銃4回) に切り替わる
+    repo.upsertMatchStats({
+      uuid: 'pl4-d19-5',
+      gameType: 'pl4',
+      dateJst: '2026-12-19',
+      modeId: 9,
+      roundCount: 8,
+      extendedStatsJson: JSON.stringify({
+        count: 8,
+        和牌率: 0.25,
+        放铳率: 0.5,
+        立直率: 0.25,
+        副露率: 0.375,
+        立直和了: 1,
+        副露和了: 1,
+        默听和了: null,
+        放铳至立直: 2,
+        放铳至副露: 2,
+        放铳至默听: null,
+        放铳时立直率: 0.25,
+        放铳时副露率: 0.25,
+        立直后放铳率: 0.5,
+        立直后非瞬间放铳率: 0.5,
+        净打点效率: -1162,
+      }),
+      updatedAt: '2026-12-19T12:05:00.000Z',
+    });
+
+    const exactRes = await app.request('/api/overview?gameType=pl4&recent=1');
+    expect(exactRes.status).toBe(200);
+    const exact = (await exactRes.json()) as OverviewResponse;
+    expect(exact.isPartialDayEstimated).toBe(false);
+    expect(exact.basic.matchCount).toBe(1);
+    expect(exact.extended.roundCount).toBe(8);
+    expect(exact.extended.winRate).toBeCloseTo(0.25);
+    expect(exact.extended.dealInRate).toBeCloseTo(0.5);
+    expect(exact.extended.netPointEfficiency).toBeCloseTo(-1162);
+    expect(exact.extended.riichiWinCount).toBe(1);
+    expect(exact.extended.callWinCount).toBe(1);
+    expect(exact.extended.damaWinCount).toBe(0);
+    expect(exact.extended.dealInToRiichiCount).toBe(2);
+    expect(exact.extended.dealInToCallCount).toBe(2);
+    expect(exact.extended.dealInToDamaCount).toBe(0);
+
+    // luck-skill の match バケットも match_stats の実測局数 (8局) を使う
+    const lsExactRes = await app.request(
+      '/api/luck-skill?gameType=pl4&recent=1&bucketMode=match&matchStep=1&baseline=room',
+    );
+    expect(lsExactRes.status).toBe(200);
+    const lsExact = (await lsExactRes.json()) as LuckSkillResponse;
+    expect(lsExact.summary.roundCount).toBe(8);
+    expect(lsExact.points[0]?.roundCount).toBe(8);
+    expect(lsExact.points[0]?.netPointEfficiency).toBeCloseTo(-1162);
   });
 });
